@@ -10,7 +10,7 @@
   <title>CHV Remote</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icon.svg">
-  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="app.css?v=9">
 </head>
 <body>
   <div id="app">
@@ -62,7 +62,7 @@
           <div class="setting-row"><div><strong>Microfone remoto</strong><small>Ouvir o microfone do computador remoto</small></div><input id="autoMic" type="checkbox"></div>
         </div>
         <div class="card settings-card"><strong>Servidor automático</strong><p>Endereço atualizado pelo GitHub.</p><button id="retryDiscovery" class="text-btn">Verificar servidor</button><p id="discoveryStatus" role="status"></p></div>
-        <div class="card about"><strong>CHV Remote Web App</strong><p>Versão PWA R8 • iPhone/iPad • conexão via CHV Relay.</p></div>
+        <div class="card about"><strong>CHV Remote Web App</strong><p>Versão PWA R9 • iPhone/iPad • conexão via CHV Relay.</p></div>
       </section>
 
       <section id="sessionView" class="view session-view">
@@ -74,9 +74,9 @@
         <div id="screenWrap" class="screen-wrap">
           <img id="remoteScreen" draggable="false" alt="Tela remota">
           <div id="screenPlaceholder"><div class="spinner"></div><span>Aguardando imagem do computador…</span></div>
-          <div class="metrics"><span id="fpsMetric">0 FPS</span><span id="mbpsMetric">0 Mbps</span></div>
+          <div id="remoteCursor" hidden aria-hidden="true">➤</div><div class="metrics"><span id="fpsMetric">0 FPS</span><span id="mbpsMetric">0 Mbps</span></div>
         </div>
-        <div class="toolbar">
+        <button id="floatToggle" aria-expanded="false" aria-label="Menu de controle">☰</button><aside id="floatPanel" hidden><strong>Controle remoto</strong><button id="modeTouch" class="active">Touchscreen</button><button id="modeMouse">Seta / mouse</button><button id="modePan">Mover tela</button><div class="zoom-row"><button id="zoomOut">−</button><span id="zoomValue">100%</span><button id="zoomIn">+</button></div><button id="zoomReset">Ajustar à tela</button><button id="leftClick">Clique esquerdo</button><button id="rightClick">Clique direito</button><button id="doubleClick">Duplo clique</button><button id="dragToggle">Segurar / soltar</button><button id="scrollUp">Rolar acima</button><button id="scrollDown">Rolar abaixo</button></aside><div class="toolbar">
           <button id="keyboardBtn">⌨<span>Teclado</span></button>
           <button id="copyBtn">⇩<span>Copiar</span></button>
           <button id="pasteBtn">⇧<span>Colar</span></button>
@@ -97,7 +97,7 @@
     <div id="keyboardSheet" class="sheet hidden"><div class="sheet-card"><div class="sheet-head"><strong>Teclado remoto</strong><button id="closeKeyboard">Fechar</button></div><textarea id="keyboardText" rows="3" placeholder="Digite aqui…"></textarea><div class="key-actions"><button data-key="ENTER">Enter</button><button data-key="BACKSPACE">⌫</button><button data-key="ESC">Esc</button><button id="sendText" class="primary">Enviar texto</button></div></div></div>
     <div id="toast" class="toast hidden"></div>
   </div>
-  <script src="discovery-r7.js?v=8"></script>
-  <script src="app.js?v=8"></script>
+  <script src="discovery-r7.js?v=9"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>
