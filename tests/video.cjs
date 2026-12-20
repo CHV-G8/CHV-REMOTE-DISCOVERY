@@ -93,6 +93,24 @@ async function connect(){
   assert.deepEqual(inputEvents().map(e=>e.action),['down','up']);
   events.length=0;run("applyPointerMode('mouse')");
   console.log('OK: aba oculta, margem, perda de foco e toque único');
+  // R21: touch-as-mouse sensitivity follows rendered zoom, without changing physical mouse.
+  const f=run('fitImageBase()');
+  const d1=run('relativeCursorDelta(30,-30,fitImageBase(),1)');
+  assert.equal(d1.x,30/Math.max(150,f.wrapW*.78));
+  assert.equal(d1.y,-30/Math.max(150,f.wrapH*.78));
+  const d4=run('relativeCursorDelta(30,-30,fitImageBase(),4)');
+  assert(d4.x*f.width*4<=25.500001);
+  assert(Math.abs(d4.y*f.height*4)<=25.500001);
+  run('state.zoom=4;state.panX=state.panY=0;state.cursor={x:.58,y:.5};applyTransform()');
+  const panBefore=state.panX,cursorBefore=state.cursor.x;
+  context.touch={...mouse,pointerType:'touch',pointerId:29,clientX:320,clientY:240};
+  run('pointerDown(touch);pointerMove({...touch,clientX:350});flushMouseMove();pointerUp({...touch,clientX:350})');
+  assert(Math.abs(state.cursor.x-cursorBefore-d4.x)<1e-9);
+  assert(state.panX<panBefore);
+  assert(Math.abs(state.panX-panBefore)<=25.500001);
+  run('resetViewTransform()');
+  events.length=0;
+  console.log('OK: zoom 400%, movimento relativo suave e retorno a 100%');
   const tally=()=>Array.from(run('[clickCount,keyCount]'));
   const [m0,k0]=tally();
   run("clickAt({x:.5,y:.5});tapKey('j')");

@@ -980,6 +980,15 @@ function clampPan(){
   state.panX=Math.max(-maxX,Math.min(maxX,state.panX));
   state.panY=Math.max(-maxY,Math.min(maxY,state.panY));
 }
+function relativeCursorDelta(dx,dy,f,zoom){
+  const baseX=Math.max(150,f.wrapW*.78),baseY=Math.max(150,f.wrapH*.78);
+  // At high zoom, measure motion against the rendered remote image, not the phone viewport.
+  // Blend continuously from the original 100% speed; never accelerate either axis.
+  const blend=Math.max(0,Math.min(1,zoom-1)),gain=.85;
+  const sx=baseX+(Math.max(baseX,f.width*zoom/gain)-baseX)*blend;
+  const sy=baseY+(Math.max(baseY,f.height*zoom/gain)-baseY)*blend;
+  return {x:dx/sx,y:dy/sy};
+}
 function followCursorPan(){
   if(state.zoom<=1)return;
   const f=fitImageBase(),sw=f.width*state.zoom,sh=f.height*state.zoom;
@@ -1057,10 +1066,11 @@ function pointerMove(e){
   if(state.longPressFired)return;
   if(settings.pointerMode==='mouse'){
     if(!state.moved)return;
-    const before={x:state.cursor.x,y:state.cursor.y},wr=$('#screenWrap').getBoundingClientRect();
+    const before={x:state.cursor.x,y:state.cursor.y};
     if(state.mouseDragArmed&&!state.dragging){state.dragging=true;sendMouse('down',before,{button:'left',buttons:1});clearMouseDragArm()}
-    state.cursor.x=Math.max(0,Math.min(1,state.cursor.x+dx/Math.max(150,wr.width*.78)));
-    state.cursor.y=Math.max(0,Math.min(1,state.cursor.y+dy/Math.max(150,wr.height*.78)));
+    const delta=relativeCursorDelta(dx,dy,fitImageBase(),state.zoom);
+    state.cursor.x=Math.max(0,Math.min(1,state.cursor.x+delta.x));
+    state.cursor.y=Math.max(0,Math.min(1,state.cursor.y+delta.y));
     sendMouse('move',state.cursor,state.dragging?{button:'left',buttons:1}:{});probeCursorState();
     if(state.zoom>1)followCursorPan();else updateCursorVisual();
   }else if(state.moved){
