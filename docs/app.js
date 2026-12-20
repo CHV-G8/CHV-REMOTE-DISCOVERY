@@ -5,7 +5,7 @@ const store={
   set(k,v){localStorage.setItem(k,JSON.stringify(v))}
 };
 const state={
-  ws:null,connected:false,canAdmin:true,relay:null,relayOnline:false,healthBusy:false,presenceBusy:false,
+  ws:null,connected:false,canAdmin:true,relay:null,relayOnline:false,healthBusy:false,healthPromise:null,relayCheckedAt:0,connecting:false,presenceBusy:false,
   onlineCodes:new Set(),presenceKnown:new Set(),incoming:new Map(),audioCtx:null,audioNext:{65:0,77:0},
   remoteW:0,remoteH:0,frameAt:0,fps:0,mbps:0,
   pointers:new Map(),gesture:null,pinchActive:false,pressedMouse:new Map(),longPressTimer:null,longPressFired:false,dragging:false,moved:false,
@@ -104,14 +104,34 @@ function setRelayBadge(mode,text){
   const el=$('#relayBadge');el.classList.remove('online','offline','checking');el.classList.add(mode);
   $('#relayBadge span').textContent=text;
 }
-async function readRelayConfig(){
-  const r=await fetch('https://raw.githubusercontent.com/CHV-G8/CHV-REMOTE-DISCOVERY/main/relay.json?ts='+Date.now(),{cache:'no-store'});
-  if(!r.ok)throw new Error('relay.json indisponível');
-  const j=await r.json(),now=Math.floor(Date.now()/1000);
-  if(!j||![2,3].includes(j.schema)||j.service!=='chv-relay'||j.status!=='online'||!Number.isInteger(j.updated_at)||!Number.isInteger(j.expires_at)||j.updated_at>now+120||j.expires_at<=now||j.expires_at-j.updated_at>3600||!/^wss:\/\/[a-z0-9-]+\.trycloudflare\.com\/?$/i.test(j.url||''))throw new Error('relay inválido ou offline');
+async function fetchRelayJson(url,api=false){
+  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),6500);
+  try{
+    const r=await fetch(url,{cache:'no-store',signal:ctl.signal,headers:api?{'Accept':'application/vnd.github+json'}:{}});
+    if(!r.ok)throw new Error('GitHub HTTP '+r.status);
+    const j=await r.json();
+    if(!api)return j;
+    if(j.encoding!=='base64'||typeof j.content!=='string')throw new Error('Resposta GitHub inválida');
+    return JSON.parse(atob(j.content.replace(/\s/g,'')));
+  }finally{clearTimeout(timer)}
+}
+function validateRelayConfig(j,now=Math.floor(Date.now()/1000)){
+  if(!j||![2,3].includes(j.schema)||j.service!=='chv-relay')throw new Error('Configuração inválida');
+  if(j.status!=='online')throw new Error('Servidor informado como offline');
+  if(!Number.isInteger(j.updated_at)||!Number.isInteger(j.expires_at)||j.updated_at>now+120||j.expires_at<=now||j.expires_at<=j.updated_at||j.expires_at-j.updated_at>3600)throw new Error('Endereço do servidor expirado ou relógio incorreto');
+  if(!/^wss:\/\/[a-z0-9-]+\.trycloudflare\.com\/?$/i.test(j.url||''))throw new Error('Endereço do servidor inválido');
   return j.url;
 }
-function probeRelay(url,timeoutMs=5500){
+async function readRelayConfig(){
+  const ts=Date.now(),raw='https://raw.githubusercontent.com/CHV-G8/CHV-REMOTE-DISCOVERY/main/relay.json?ts='+ts;
+  try{return validateRelayConfig(await fetchRelayJson(raw))}
+  catch(first){
+    // A fresh GitHub API read also recovers from a stale CDN response.
+    try{return validateRelayConfig(await fetchRelayJson('https://api.github.com/repos/CHV-G8/CHV-REMOTE-DISCOVERY/contents/relay.json?ref=main&ts='+ts,true))}
+    catch(second){throw new Error(first.message+'; alternativa: '+second.message)}
+  }
+}
+function probeRelay(url,timeoutMs=10000){
   return new Promise(resolve=>{
     let done=false,ws,timer;
     const finish=ok=>{
@@ -137,26 +157,26 @@ function probeRelay(url,timeoutMs=5500){
     }catch{finish(false)}
   });
 }
-async function refreshRelayHealth(){
-  if(state.healthBusy)return state.relayOnline;
+function refreshRelayHealth(){
+  if(state.healthPromise)return state.healthPromise;
   state.healthBusy=true;
   if(!state.relayOnline)setRelayBadge('checking','Verificando servidor…');
-  try{
-    const configured=await readRelayConfig();
-    const ok=await probeRelay(configured);
-    state.relay=configured;state.relayOnline=ok;
-    if(ok){
-      setRelayBadge('online','Servidor online');
-      refreshPresence();
-    }else{
-      setRelayBadge('offline','Servidor offline');
-      state.onlineCodes.clear();state.presenceKnown.clear();renderLists();renderCurrentPcStatus();
-    }
-    return ok;
-  }catch{
-    state.relayOnline=false;setRelayBadge('offline','Servidor offline');
-    state.onlineCodes.clear();state.presenceKnown.clear();renderLists();renderCurrentPcStatus();return false;
-  }finally{state.healthBusy=false}
+  const badge=$('#relayBadge');
+  state.healthPromise=(async()=>{
+    try{
+      const configured=await readRelayConfig();
+      let ok=await probeRelay(configured);
+      if(!ok&&document.visibilityState!=='hidden')ok=await probeRelay(configured,12000);
+      if(!ok)throw new Error('Túnel publicado não respondeu à verificação');
+      state.relay=configured;state.relayOnline=true;state.relayCheckedAt=Date.now();
+      setRelayBadge('online','Servidor online');badge.title='Servidor verificado';refreshPresence();return true;
+    }catch(err){
+      state.relayOnline=false;state.relay=null;state.relayCheckedAt=0;
+      setRelayBadge('offline','Servidor offline');badge.title=err?.message||'Falha na verificação';
+      state.onlineCodes.clear();state.presenceKnown.clear();renderLists();renderCurrentPcStatus();return false;
+    }finally{state.healthBusy=false;state.healthPromise=null;updateConnectButton()}
+  })();
+  return state.healthPromise;
 }
 function probePresence(url,codes,timeoutMs=5000){
   if(!url||!codes.length)return Promise.resolve(new Set());
@@ -207,7 +227,7 @@ function renderCurrentPcStatus(){
 }
 function updateConnectButton(){
   const id=cleanId($('#remoteId').value);$('#remoteId').value=id;
-  $('#connectBtn').disabled=state.connected||!state.relayOnline||id.length!==6||$('#remotePassword').value.length<4;
+  $('#connectBtn').disabled=state.connected||state.connecting||id.length!==6||$('#remotePassword').value.length<4;
 }
 function schedulePresence(){
   clearTimeout(schedulePresence._t);
@@ -215,6 +235,7 @@ function schedulePresence(){
 }
 
 async function connect(){
+  if(state.connecting||state.connected)return;
   const code=cleanId($('#remoteId').value),secret=$('#remotePassword').value;
   state.filePicker=null;clearFileReturnTimers();state.suppressRemoteKeyboard=false;clearKeyboardViewport();
   state.remotePermissions={audio:true,microphone:true,full_control:true};state.secureDesktop=false;state.portableBlocked=false;clearSecureProbeTimers();
@@ -222,9 +243,10 @@ async function connect(){
   // considers it a user gesture. The host permission still decides what is sent.
   try{await ensureAudio()}catch{}
   if(code.length!==6||secret.length<4)return toast('Informe o ID de 6 dígitos e a senha.');
-  if(!state.relayOnline){
+  state.connecting=true;updateConnectButton();
+  if(!state.relayOnline||Date.now()-state.relayCheckedAt>15000){
     const ok=await refreshRelayHealth();
-    if(!ok)return toast('Servidor CHV Remote está offline.');
+    if(!ok){state.connecting=false;updateConnectButton();return toast($('#relayBadge').title||'Servidor CHV Remote está offline.')}
   }
   $('#connectBtn').disabled=true;setStatus('Conectando ao computador…');
   showView('sessionView');$('#sessionTitle').textContent='ID '+code;resetViewTransform();
@@ -236,6 +258,8 @@ async function connect(){
     ws.onmessage=e=>handleMessage(e,code,secret,timeout);
     ws.onerror=()=>{if(!state.connected)failed('Falha ao conectar ao servidor')};
     ws.onclose=()=>{
+      if(state.ws!==ws)return;
+      state.connecting=false;
       if(state.connected){
         cancelPointerSequence();state.connected=false;state.onlineCodes.delete(code);toast('Computador desconectado');
         showView('homeView');renderLists();renderCurrentPcStatus();
@@ -245,6 +269,7 @@ async function connect(){
   }catch(e){failed(e.message||'Falha na conexão')}
 }
 function failed(msg){
+  state.connecting=false;
   setStatus(msg);toast(msg);showView('homeView');state.connected=false;
   updateConnectButton();refreshPresence();
 }
@@ -259,7 +284,7 @@ function handleMessage(e,code,secret,timeout){
       failed(m);try{state.ws.close()}catch{};return;
     }
     if(o.type==='ready'&&o.paired){
-      clearTimeout(timeout);state.connected=true;
+      clearTimeout(timeout);state.connected=true;state.connecting=false;
       state.canAdmin=((o.access_level||o.access||'admin')+'').toLowerCase()!=='basic';
       state.onlineCodes.add(code);setStatus('Conectado');state.currentCode=code;
       sendAdaptiveStreamProfile('connect');setTimeout(requestSharpFrame,160);
@@ -644,6 +669,7 @@ function renderLists(){
   else{fav.className='list';for(const f of favorites)fav.appendChild(listItem(f,'favorite'))}
 }
 function disconnect(){
+  state.connecting=false;
   state.filePicker=null;clearFileReturnTimers();state.suppressRemoteKeyboard=false;clearKeyboardViewport();
   cancelPointerSequence();releaseModifiers();
   saveThumbnail(true);
@@ -1240,8 +1266,12 @@ if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serv
 if(store.get('hideInstall',false))$('#installCard').style.display='none';
 
 renderLists();applyPointerMode(settings.pointerMode);renderCurrentPcStatus();updateConnectButton();
+const retryRelay=()=>{if(document.visibilityState!=='hidden')refreshRelayHealth().then(updateConnectButton)};
+$('#relayBadge').addEventListener('click',()=>refreshRelayHealth());
+window.addEventListener('online',retryRelay);window.addEventListener('pageshow',retryRelay);window.addEventListener('focus',retryRelay);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')retryRelay()});
 refreshRelayHealth().then(()=>{refreshPresence();updateConnectButton()});
-setInterval(()=>refreshRelayHealth().then(updateConnectButton),10000);
+setInterval(retryRelay,15000);
 setInterval(refreshPresence,8000);
 
 
