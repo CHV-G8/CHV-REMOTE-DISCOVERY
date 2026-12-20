@@ -1,9 +1,9 @@
 {
   "schema": 2,
   "service": "chv-relay",
-  "status": "online",
-  "url": "wss://general-singer-certainly-dealers.trycloudflare.com",
-  "updated_at": 1797751627,
-  "expires_at": 1797755227,
-  "signature": "MEUCIGimQjJ+ZpFoOGEoreTwlYb/zRI47s5+VbmTv+/YQNpcAiEAlfsfmA+o5Pr+3meENHPII1bmGhTRXJaCWpCrM1nOR7A="
+  "status": "offline",
+  "url": null,
+  "updated_at": 1797751895,
+  "expires_at": 1797755495,
+  "signature": "MEQCIGjGSiFTvUflcdgmX2FzNrlvHb/t8Z2oIvzWjdqy5axiAiBPbRo0yq/KYx7HSBiRU/c5Uq0reXoZNqNtZTyp2DI+IA=="
 }
