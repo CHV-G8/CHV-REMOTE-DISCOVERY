@@ -1,8 +1,8 @@
 {
   "schema": 3,
   "service": "chv-relay",
-  "status": "online",
-  "url": "wss://name-unlike-beast-pixels.trycloudflare.com",
-  "updated_at": 1797788871,
-  "expires_at": 1797792471
+  "status": "offline",
+  "url": null,
+  "updated_at": 1797789707,
+  "expires_at": 1797793307
 }
