@@ -1,5 +1,5 @@
-const CACHE='chv-remote-pwa-r7';
-const STATIC=['./','./index.html','./app.css','./app.js?v=7','./discovery-r7.js?v=7','./manifest.webmanifest','./icon.svg'];
+const CACHE='chv-remote-pwa-r8';
+const STATIC=['./','./index.html','./app.css','./app.js?v=8','./discovery-r7.js?v=8','./manifest.webmanifest','./icon.svg'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(STATIC)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('chv-remote-pwa-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{
