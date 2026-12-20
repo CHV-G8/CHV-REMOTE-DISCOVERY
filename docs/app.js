@@ -19,7 +19,7 @@ const state={
   cursorShape:'arrow',cursorEditable:false,cursorNumeric:false,cursorProbeAt:0,
   remotePath:'',remoteParent:'',remoteEntries:[],remoteSelected:new Set(),receivedReady:[],
   remotePermissions:{audio:true,microphone:true,full_control:true},keyboardReframeTimers:[],keyboardTarget:null,
-  secureDesktop:false,portableBlocked:false,secureProbeTimers:[],filePicker:null,filePickerSerial:0,fileReturnTimers:[],suppressRemoteKeyboard:false,fileSending:false
+  secureDesktop:false,portableBlocked:false,secureProbeTimers:[],filePicker:null,fileSelectionSocket:null,filePickerSerial:0,fileReturnTimers:[],suppressRemoteKeyboard:false,fileSending:false
 };
 const settings=Object.assign({
   quality:'balanced',savePasswords:false,autoAudio:true,autoMic:true,pointerMode:'mouse'
@@ -1013,9 +1013,9 @@ function openPhoneFilePicker(){
   const input=$('#fileInput');if(!input)return;
   clearFileReturnTimers();cancelPointerSequence();releaseModifiers();suspendRemoteKeyboardForFiles();
   closeAllSheets();closeEdgeMenu();input.value='';
-  const id=++state.filePickerSerial;state.filePicker={id,socket:state.ws};
+  const id=++state.filePickerSerial;state.fileSelectionSocket=state.ws;state.filePicker={id,socket:state.ws};
   // Keep this call synchronous with the user's tap (required by iOS).
-  try{input.click()}catch{finishFilePicker(id);toast('Não foi possível abrir os arquivos.')}
+  try{input.click()}catch{state.fileSelectionSocket=null;finishFilePicker(id);toast('Não foi possível abrir os arquivos.')}
 }
 function scheduleFilePickerReturn(){
   const p=state.filePicker;
@@ -1118,7 +1118,7 @@ async function sendFiles(files){
     if(active())toast('Não foi possível concluir o envio. Tente novamente.');
   }finally{
     state.fileSending=false;
-    if(active()){clearKeyboardViewport();requestImmediateFrame('file_send_finished')}
+    if(active()){syncKeyboardViewport();requestImmediateFrame('file_send_finished')}
   }
 }
 function sendFilePacket(id,index,final,chunk){
@@ -1195,12 +1195,11 @@ $$('[data-chord]').forEach(b=>b.onclick=()=>{chord(b.dataset.chord);$('#ctrlShor
 
 $('#fileInput').onchange=e=>{
   const files=[...e.target.files];e.target.value='';
-  const p=state.filePicker;
-  if(p){if(p.socket!==state.ws){finishFilePicker(p.id);return}finishFilePicker(p.id)}
-  else if(state.connected)restoreAfterFiles();
-  if(files.length)sendFiles(files);
+  const selectionSocket=state.fileSelectionSocket;state.fileSelectionSocket=null;
+  if(state.filePicker)finishFilePicker(state.filePicker.id);
+  if(files.length&&selectionSocket&&selectionSocket===state.ws&&state.connected)sendFiles(files);
 };
-$('#fileInput').addEventListener('cancel',()=>{if(state.filePicker)finishFilePicker(state.filePicker.id)});
+$('#fileInput').addEventListener('cancel',()=>{state.fileSelectionSocket=null;if(state.filePicker)finishFilePicker(state.filePicker.id)});
 $('#sendFromPhoneBtn').onclick=openPhoneFilePicker;
 $('#closeSentFileBtn').onclick=()=>dismissSheet('sentFileSheet');
 $('#receiveSelectedBtn').onclick=receiveSelectedFiles;
