@@ -101,7 +101,7 @@ async function connect(){
   const d4=run('relativeCursorDelta(30,-30,fitImageBase(),4)');
   assert(d4.x*f.width*4<=25.500001);
   assert(Math.abs(d4.y*f.height*4)<=25.500001);
-  run('state.zoom=4;state.panX=state.panY=0;state.cursor={x:.58,y:.5};applyTransform()');
+  run('state.zoom=4;state.panX=state.panY=0;{const f=fitImageBase(),margin=Math.max(38,Math.min(82,f.wrapW*.15));state.cursor={x:.5+(f.wrapW/2-margin-5)/(f.width*4),y:.5}}applyTransform()');
   const panBefore=state.panX,cursorBefore=state.cursor.x;
   context.touch={...mouse,pointerType:'touch',pointerId:29,clientX:320,clientY:240};
   run('pointerDown(touch);pointerMove({...touch,clientX:350});flushMouseMove();pointerUp({...touch,clientX:350})');
