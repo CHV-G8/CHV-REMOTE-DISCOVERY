@@ -33,12 +33,13 @@ const packet=(w=640)=>state.ws.onmessage({data:Uint8Array.of(70,0,0,w>>8,w&255,0
 const decode=()=>{img.naturalWidth=640;img.naturalHeight=480;now+=35;img.onload()};
 const ready=()=>{packet();decode();assert.equal(img.style.visibility,'visible');assert(!pause())};
 const count=type=>events.filter(e=>e.type===type).length;
-const recoveries=()=>events.filter(e=>e.reason==='video_recovery');
+const recoveries=()=>events.filter(e=>e.type==='screen_profile'&&e.reason==='video_recovery');
 async function connect(){
   $('#remoteId').value='111111';$('#remotePassword').value='mock';
   run("settings.autoAudio=settings.autoMic=false;state.relay='mock';state.relayOnline=true;state.relayCheckedAt=Date.now()");
   await run('connect()');
   send({type:'ready',paired:true});
+  send({type:'permission_state',privileged:true,audio:false,microphone:false});
   assert(pause());assert.equal(watchers().length,1);ready();
 }
 (async()=>{
@@ -60,10 +61,19 @@ async function connect(){
   const n=count('input');
   run("tapKey('x');clickAt({x:.5,y:.5});sendCtrlAltDel();captureRemoteScreen()");assert.equal(count('input'),n);assert.equal(count('secure_attention_request'),1);
   packet();assert(!state.frameDecoding);assert(pause());
-  send({type:'cursor_state',secure_desktop:true});tick(3500);assert.equal(recoveries().length,0);
-  assert.equal(state.ws,ws);assert(state.connected);assert.match($('#screenPlaceholder span').textContent,/protegida/);
+  send({type:'cursor_state',secure_desktop:true});tick(3500);assert.equal(recoveries().length,1);
+  assert.equal(state.ws,ws);assert(state.connected);assert.match($('#screenPlaceholder span').textContent,/serviço administrativo/);
   send({type:'cursor_state',secure_desktop:false});assert(pause());ready();
   run("tapKey('a')");assert.equal(count('input'),n+2);
+  // An explicitly authorized installed host can send secure frames; portable cannot take input.
+  send({type:'cursor_state',secure_desktop:true,portable_blocked:false});packet(720);decode();
+  const before=count('input');run("tapKey('a')");assert.equal(count('input'),before+2);
+  send({type:'cursor_state',secure_desktop:true,portable_blocked:true});packet(720);decode();
+  run("tapKey('a')");assert.equal(count('input'),before+2);
+  const rc=recoveries().length;tick(3500);assert.equal(recoveries().length,rc);
+  send({type:'cursor_state',secure_desktop:false,portable_blocked:false});ready();
+  // Keep the independent recovery assertions below scoped to the next outage.
+  for(let i=events.length-1;i>=0;i--)if(events[i].reason==='video_recovery')events.splice(i,1);
   console.log('OK: transição, quadro antigo, pausa de entrada, retorno na mesma conexão');
   tick(2999);assert(!pause());tick(1);assert(pause());assert.equal(recoveries().length,1);assert.equal(recoveries()[0].type,'screen_profile');
   tick(5999);assert.equal(recoveries().length,1);tick(1);assert.equal(recoveries().length,2);
