@@ -1,0 +1,90 @@
+'use strict';
+// Offline integration test for the Web viewer: isolated DOM, clock, JPEG events and socket.
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const app=fs.readFileSync('docs/app.js','utf8');
+const html=fs.readFileSync('docs/index.html','utf8');
+const noop=()=>{};
+const events=[],els={},refs=new Set(),raf=[],intervals=new Map();
+let now=100,serial=0;
+const element=()=>({style:{setProperty:noop,removeProperty:noop},dataset:{},classList:{remove:noop,add:noop,contains:()=>false,toggle:noop},value:'',appendChild:noop,
+  querySelector:()=>element(),setAttribute:noop,addEventListener:noop,removeAttribute(k){delete this[k]},
+  getBoundingClientRect:()=>({top:0,left:0,width:640,height:480}),blur:noop,focus:noop,matches:()=>false,
+  getContext:()=>({fillRect:noop,drawImage:noop}),toDataURL:()=>'jpeg'});
+const $=s=>{
+  if(/^#[\w-]+$/.test(s))assert(html.includes('id="'+s.slice(1)+'"'),s);
+  return els[s]??=element()
+};
+const doc={body:element(),documentElement:element(),createElement:element,addEventListener:noop,querySelector:$,querySelectorAll:()=>[],visibilityState:'visible'};
+const context=vm.createContext({document:doc,window:{addEventListener:noop,innerHeight:720},navigator:{},performance:{now:()=>now},Blob,
+  URL:{createObjectURL:()=>{let url='blob:'+(++serial);refs.add(url);return url},revokeObjectURL:v=>refs.delete(v)},
+  localStorage:{getItem:()=>null,setItem:noop},setTimeout:()=>++serial,clearTimeout:noop,
+  setInterval:(fn,ms)=>{intervals.set(++serial,{fn,ms});return serial},clearInterval:id=>intervals.delete(id),
+  requestAnimationFrame:fn=>{raf.push(fn);return ++serial},cancelAnimationFrame:noop,AbortController,fetch:()=>new Promise(noop),
+  WebSocket:class{readyState=1;send(v){events.push(JSON.parse(v))}close(){this.readyState=3}},
+  console
+});
+const run=src=>vm.runInContext(src,context);
+run(app);
+const state=run('state'),img=$('#remoteScreen'),placeholder=$('#screenPlaceholder');
+const pause=()=>run('videoPaused'),watchers=()=>[...intervals.values()].filter(x=>x.ms===500);
+const tick=dt=>{now+=dt;for(const {fn} of watchers())fn()};
+const send=obj=>state.ws.onmessage({data:JSON.stringify(obj)});
+const packet=(w=640)=>state.ws.onmessage({data:Uint8Array.of(70,0,0,w>>8,w&255,0,0,1,224,255,216,255,217).buffer});
+const decode=()=>{img.naturalWidth=640;img.naturalHeight=480;now+=35;img.onload()};
+const ready=()=>{packet();decode();assert.equal(img.style.visibility,'visible');assert(!pause())};
+const count=type=>events.filter(e=>e.type===type).length;
+const recoveries=()=>events.filter(e=>e.reason==='video_recovery');
+async function connect(){
+  $('#remoteId').value='111111';$('#remotePassword').value='mock';
+  run("settings.autoAudio=settings.autoMic=false;state.relay='mock';state.relayOnline=true;state.relayCheckedAt=Date.now()");
+  await run('connect()');
+  send({type:'ready',paired:true});
+  assert(pause());assert.equal(watchers().length,1);ready();
+}
+(async()=>{
+  await connect();
+  const ws=state.ws;
+  ready();assert(!pause()); // normal static desktop
+  $('#actionCadBtn').onclick();send({type:'secure_attention_result',ok:true});
+  packet();assert(pause());assert(!state.frameDecoding);
+  packet(720);decode();assert(!pause());assert.equal(state.remoteW,720);ready();
+  $('#actionCadBtn').onclick();send({type:'secure_attention_result',ok:true});
+  for(let i=0;i<4;i++){tick(1000);packet();assert(pause())}
+  tick(3500);ready(); // desktop igual depois de uma interrupção real
+  events.length=0;
+  console.log('OK: repetição legítima em tela estática e descarte da imagem anterior após Ctrl+Alt+Del');
+  packet();let late=img.onload;
+  $('#actionCadBtn').onclick();assert.equal(count('secure_attention_request'),1);
+  send({type:'secure_attention_result',ok:true});
+  late();assert(pause());assert.equal(img.style.visibility,'hidden');assert.equal(placeholder.style.display,'flex');
+  const n=count('input');
+  run("tapKey('x');clickAt({x:.5,y:.5});sendCtrlAltDel();captureRemoteScreen()");assert.equal(count('input'),n);assert.equal(count('secure_attention_request'),1);
+  packet();assert(!state.frameDecoding);assert(pause());
+  send({type:'cursor_state',secure_desktop:true});tick(3500);assert.equal(recoveries().length,0);
+  assert.equal(state.ws,ws);assert(state.connected);assert.match($('#screenPlaceholder span').textContent,/protegida/);
+  send({type:'cursor_state',secure_desktop:false});assert(pause());ready();
+  run("tapKey('a')");assert.equal(count('input'),n+2);
+  console.log('OK: transição, quadro antigo, pausa de entrada, retorno na mesma conexão');
+  tick(2999);assert(!pause());tick(1);assert(pause());assert.equal(recoveries().length,1);assert.equal(recoveries()[0].type,'screen_profile');
+  tick(5999);assert.equal(recoveries().length,1);tick(1);assert.equal(recoveries().length,2);
+  ready();assert.equal(count('secure_attention_request'),1);
+  console.log('OK: perda de vídeo, intervalo crescente e recuperação sem novo comando');
+  packet();img.onerror();assert(pause());packet(0);assert(!state.frameDecoding);
+  state.ws.onmessage({data:Uint8Array.of(70,0,0,1,2,0,0,1,2,0,0).buffer});assert(!state.frameDecoding);
+  ready();
+  packet();late=img.onload;packet(821);packet(825);tick(3300);assert(pause());late();assert(pause());decode();assert.equal(state.remoteW,825);assert(!pause());
+  console.log('OK: JPEG inválido, tamanho nulo, decodificação travada e fila mais recente');
+  packet();packet(815);decode();packet(818);raf.splice(0).forEach(fn=>fn());decode();assert.equal(state.remoteW,818);
+  packet();packet(850);decode();
+  send({type:'cursor_state',secure_desktop:true});raf.splice(0).forEach(fn=>fn());assert(pause());assert(!state.frameDecoding);
+  send({type:'cursor_state',secure_desktop:false});ready();
+  run("settings.pointerMode='touch'");$('#keyboardCadBtn').onclick();send({type:'secure_attention_result',ok:false});assert(!pause());
+  tick(3400);assert(pause());ready();
+  console.log('OK: fila de pintura cancelada, modo toque e comando negado');
+  packet();late=img.onload;run('disconnect()');assert.equal(refs.size,0);assert.equal(watchers().length,0);
+  await connect();const newUrl=img.src;
+  late();ws.onmessage({data:JSON.stringify({type:'secure_attention_result',ok:true})});ws.onclose();
+  assert.equal(img.src,newUrl);assert(!pause());assert(state.connected);
+  state.ws.onclose();assert(!state.connected);assert.equal(watchers().length,0);assert.equal(refs.size,0);
+  console.log('OK: troca de sessão, isolamento dos eventos antigos e liberação de recursos');
+})().catch(e=>{console.error(e);process.exitCode=1});

@@ -87,7 +87,7 @@
           <div id="mouseCursor" class="remote-cursor" aria-hidden="true">
             <svg viewBox="0 0 32 42" aria-hidden="true"><path d="M3 2 L3 32 L11 24 L17 39 L23 36 L17 22 L29 22 Z"/></svg>
           </div>
-          <div id="screenPlaceholder"><div class="spinner"></div><span>Aguardando imagem do computador…</span></div>
+          <div id="screenPlaceholder" role="status" aria-live="polite" style="text-align:center;padding:0 24px;line-height:1.5"><div class="spinner"></div><span>Aguardando imagem do computador…</span></div>
           <div class="metrics"><span id="fpsMetric">0 FPS</span><span id="mbpsMetric">0 Mbps</span></div>
           <div id="zoomBadge" class="zoom-badge hidden">100%</div>
           <div id="controlBadge" class="control-badge">Mouse</div>
@@ -203,6 +203,6 @@
     </div>
     <div id="toast" class="toast hidden"></div>
   </div>
-  <script src="app.js?v=16"></script>
+  <script src="app.js?v=17"></script>
 </body>
 </html>
