@@ -10,13 +10,13 @@
   "orientation": "any",
   "icons": [
     {
-      "src": "icon-180.png",
+      "src": "icon-180.png?v=11",
       "sizes": "180x180",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "icon.svg",
+      "src": "icon.svg?v=11",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
