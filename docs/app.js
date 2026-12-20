@@ -2,7 +2,7 @@
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const store={
   get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},
-  set(k,v){localStorage.setItem(k,JSON.stringify(v))}
+  set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}
 };
 const state={
   ws:null,connected:false,canAdmin:true,relay:null,relayOnline:false,healthBusy:false,healthPromise:null,relayCheckedAt:0,connecting:false,presenceBusy:false,
@@ -1207,8 +1207,8 @@ function dismissSheet(id){
   if(fileSheetIds.has(id)){if(state.filePicker)finishFilePicker(state.filePicker.id);else restoreAfterFiles()}
   else $('#'+id)?.classList.add('hidden');
 }
-$('[data-close-sheet]').forEach(b=>b.onclick=()=>dismissSheet(b.dataset.closeSheet));
-$('.sheet').forEach(sh=>sh.addEventListener('pointerdown',e=>{if(e.target===sh)dismissSheet(sh.id)}));
+$$('[data-close-sheet]').forEach(b=>b.onclick=()=>dismissSheet(b.dataset.closeSheet));
+$$('.sheet').forEach(sh=>sh.addEventListener('pointerdown',e=>{if(e.target===sh)dismissSheet(sh.id)}));
 
 // Teclado nativo + teclado especial completo.
 $('#nativeKeyboardBtn').onclick=()=>openNativeKeyboard('text');$('#numericKeyboardBtn').onclick=()=>openNativeKeyboard('numeric');$('#keyboardCadBtn').onclick=sendCtrlAltDel;
