@@ -1,8 +1,8 @@
 {
   "schema": 3,
   "service": "chv-relay",
-  "status": "offline",
-  "url": null,
-  "updated_at": 1797751984,
-  "expires_at": 1797755584
+  "status": "online",
+  "url": "wss://enforcement-marco-log-zone.trycloudflare.com",
+  "updated_at": 1797751991,
+  "expires_at": 1797755591
 }
