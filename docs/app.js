@@ -12,42 +12,24 @@ function setStatus(msg){$('#connectStatus').textContent=msg;$('#sessionMeta').te
 function showView(id){$$('.view').forEach(v=>v.classList.toggle('active',v.id===id));$('#bottomNav').style.display=id==='sessionView'?'none':'flex';$$('#bottomNav button').forEach(b=>b.classList.toggle('active',b.dataset.view===id))}
 function qProfile(){return settings.quality==='quality'?[1920,1080,'contain']:settings.quality==='speed'?[1280,720,'contain']:[1600,900,'contain']}
 
-const PIN_KEY='chv.r7.signer';
+try{localStorage.removeItem('chv.r7.signer');localStorage.removeItem('chv.r7.lastManifest')}catch{}
 let discoverPending=null;
 function badge(online,message){$('#relayBadge').classList.toggle('online',online);$('#relayBadge span').textContent=message}
 async function discoverRelay(){
-  const pin=store.get(PIN_KEY,'');
-  if(!pin){state.relay=null;badge(false,'Configurar chave pública');throw Error('Cadastre a chave pública de assinatura em Ajustes.')}
-  if(discoverPending?.pin===pin)return discoverPending.promise;
-  const request={pin};
-  request.promise=(async()=>{
-    try{
-      const j=await CHVDiscovery.fetchManifest(pin);
-      if(store.get(PIN_KEY,'')!==pin)throw Error('Chave alterada; tente novamente');
-      const previous=store.get('chv.r7.lastManifest',null);
-      if(previous?.pin===pin&&j.updated_at<previous.time)throw Error('Manifesto antigo rejeitado');
-      store.set('chv.r7.lastManifest',{pin,time:j.updated_at});
-      if(j.status!=='online')throw Error('Servidor desligado');
-      await CHVDiscovery.probe(j.url);
-      if(store.get(PIN_KEY,'')!==pin)throw Error('Chave alterada; tente novamente');
-      state.relay=j.url;badge(true,'Servidor online');return j.url;
-    }catch(e){if(store.get(PIN_KEY,'')===pin){state.relay=null;badge(false,'Servidor offline');$('#discoveryStatus').textContent=e.message||'Servidor indisponível'}throw e}
-    finally{if(discoverPending===request)discoverPending=null}
-  })();
-  discoverPending=request;
-  return request.promise;
+ if(discoverPending)return discoverPending;
+ discoverPending=(async()=>{try{
+ const j=await CHVDiscovery.fetchManifest();
+ const previous=store.get('chv.r8.lastManifest',0);
+ if(j.updated_at<previous)throw Error('Manifesto antigo rejeitado');
+ store.set('chv.r8.lastManifest',j.updated_at);
+ if(j.status!=='online')throw Error('Servidor desligado');
+ await CHVDiscovery.probe(j.url);
+ state.relay=j.url;badge(true,'Servidor online');$('#discoveryStatus').textContent='Servidor online';return j.url;
+ }catch(e){state.relay=null;badge(false,'Servidor offline');$('#discoveryStatus').textContent=e.message;throw e}
+ finally{discoverPending=null}})();
+ return discoverPending;
 }
-$('#signerKey').value=store.get(PIN_KEY,'');
-$('#saveSignerKey').onclick=async()=>{
-  const v=CHVDiscovery.normalize($('#signerKey').value);
-  try{
-    await CHVDiscovery.key(v);
-    if(state.connected||state.ws?.readyState===0||state.ws?.readyState===1)throw Error('Desconecte a sessão antes de alterar a chave');
-    store.set(PIN_KEY,v);$('#signerKey').value=v;$('#discoveryStatus').textContent='Chave pública salva. Verificando servidor…';
-    await discoverRelay();$('#discoveryStatus').textContent='Servidor verificado e online.';
-  }catch(e){$('#discoveryStatus').textContent=e.message||'Chave inválida'}
-};
-$('#retryDiscovery').onclick=()=>discoverRelay().then(()=>{$('#discoveryStatus').textContent='Servidor verificado e online.'}).catch(()=>{});
+$('#retryDiscovery').onclick=()=>discoverRelay().then(()=>{$('#discoveryStatus').textContent='Servidor online.'}).catch(()=>{});
 setInterval(()=>{if(!document.hidden&&!state.connected)discoverRelay().catch(()=>{})},30000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!state.connected)discoverRelay().catch(()=>{})});
 window.addEventListener('online',()=>discoverRelay().catch(()=>{}));
