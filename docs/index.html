@@ -61,8 +61,8 @@
           <div class="setting-row"><div><strong>Áudio do sistema</strong><small>Ativar automaticamente em acesso Administrador</small></div><input id="autoAudio" type="checkbox"></div>
           <div class="setting-row"><div><strong>Microfone remoto</strong><small>Ouvir o microfone do computador remoto</small></div><input id="autoMic" type="checkbox"></div>
         </div>
-        <div class="card settings-card"><label for="signerKey">Chave pública de assinatura do servidor</label><p>Copie a chave pública no servidor R7.3 e cole aqui uma única vez. Não use a chave privada ou a chave SSH.</p><textarea id="signerKey" rows="3" autocapitalize="off" autocorrect="off" spellcheck="false" style="width:100%;box-sizing:border-box;font:inherit" placeholder="Chave pública de assinatura"></textarea><button id="saveSignerKey" class="text-btn">Salvar chave</button> <button id="retryDiscovery" class="text-btn">Verificar servidor</button><p id="discoveryStatus" role="status"></p></div>
-        <div class="card about"><strong>CHV Remote Web App</strong><p>Versão PWA R7 • iPhone/iPad • conexão via CHV Relay.</p></div>
+        <div class="card settings-card"><strong>Servidor automático</strong><p>Endereço atualizado pelo GitHub.</p><button id="retryDiscovery" class="text-btn">Verificar servidor</button><p id="discoveryStatus" role="status"></p></div>
+        <div class="card about"><strong>CHV Remote Web App</strong><p>Versão PWA R8 • iPhone/iPad • conexão via CHV Relay.</p></div>
       </section>
 
       <section id="sessionView" class="view session-view">
@@ -97,7 +97,7 @@
     <div id="keyboardSheet" class="sheet hidden"><div class="sheet-card"><div class="sheet-head"><strong>Teclado remoto</strong><button id="closeKeyboard">Fechar</button></div><textarea id="keyboardText" rows="3" placeholder="Digite aqui…"></textarea><div class="key-actions"><button data-key="ENTER">Enter</button><button data-key="BACKSPACE">⌫</button><button data-key="ESC">Esc</button><button id="sendText" class="primary">Enviar texto</button></div></div></div>
     <div id="toast" class="toast hidden"></div>
   </div>
-  <script src="discovery-r7.js?v=7"></script>
-  <script src="app.js?v=7"></script>
+  <script src="discovery-r7.js?v=8"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>
