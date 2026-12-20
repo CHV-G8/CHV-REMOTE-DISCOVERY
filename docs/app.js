@@ -843,7 +843,7 @@ function pointerUp(e){
       if(!state.moved&&state.doubleTapDrag)probeTextFocus(state.cursor);
       state.lastTapAt=0;state.lastTapPos=null;
     }else if(!state.moved){
-      clickAt(state.cursor,'left');
+      clickAt(state.cursor,'left');state.keyboardTarget={...state.cursor};
       const keyboardOpened=(document.activeElement===$('#nativeKeyboardInput'))||openKeyboardForCursor(state.cursorNumeric);
       probeTextFocus(state.cursor,keyboardOpened);
       state.lastTapAt=performance.now();state.lastTapPos={x:e.clientX,y:e.clientY};
@@ -851,7 +851,7 @@ function pointerUp(e){
   }else{
     const point=normalizedPoint(e.clientX,e.clientY);
     if(state.dragging){sendMouse('move',point,{button:'left',buttons:1});sendMouse('up',point,{button:'left',buttons:0});postInputRefresh('touch_drag')}
-    else if(!state.moved){clickAt(point,'left');probeTextFocus(point)}
+    else if(!state.moved){clickAt(point,'left');state.keyboardTarget={...point};const keyboardOpened=openKeyboardForCursor(state.cursorNumeric);probeTextFocus(point,keyboardOpened)}
   }
   resetGestureFlags();
 }
@@ -1143,7 +1143,7 @@ function fullscreenChanged(){
 document.addEventListener('fullscreenchange',fullscreenChanged);document.addEventListener('webkitfullscreenchange',fullscreenChanged);
 window.addEventListener('resize',()=>requestAnimationFrame(()=>{clampPan();applyTransform();requestSharpFrame()}));
 window.addEventListener('orientationchange',()=>setTimeout(()=>{resetViewTransform();requestSharpFrame()},160));
-window.addEventListener('blur',()=>{if(document.activeElement!==$('#nativeKeyboardInput')){cancelPointerSequence();releaseModifiers()}});
+window.addEventListener('blur',()=>{if(state.pointers.size||state.pressedMouse.size||document.activeElement!==$('#nativeKeyboardInput')){cancelPointerSequence();releaseModifiers()}});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){cancelPointerSequence();releaseModifiers()}});
 window.addEventListener('pagehide',()=>{cancelPointerSequence();releaseModifiers();try{state.ws?.close()}catch{}});
 if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
