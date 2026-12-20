@@ -38,7 +38,7 @@ function toast(msg){
   clearTimeout(toast._t);toast._t=setTimeout(()=>t.classList.add('hidden'),2400);
 }
 function cleanId(v){return (v||'').replace(/\D/g,'').slice(0,6)}
-function wsSend(o){if(state.ws&&state.ws.readyState===1)state.ws.send(JSON.stringify(o))}
+function wsSend(o){if(videoPaused&&o.type==='input')return;if(state.ws&&state.ws.readyState===1)state.ws.send(JSON.stringify(o))}
 function setStatus(msg){$('#connectStatus').textContent=msg;$('#sessionMeta').textContent=msg}
 function showView(id){
   $$('.view').forEach(v=>v.classList.toggle('active',v.id===id));
@@ -255,13 +255,13 @@ async function connect(){
     const ws=new WebSocket(url);state.ws=ws;ws.binaryType='arraybuffer';
     const timeout=setTimeout(()=>{if(!state.connected){try{ws.close()}catch{};failed('Tempo de conexão esgotado')}},18000);
     ws.onopen=()=>wsSend({type:'hello',role:'control',code,secret});
-    ws.onmessage=e=>handleMessage(e,code,secret,timeout);
+    ws.onmessage=e=>{if(ws===state.ws)handleMessage(e,code,secret,timeout)};
     ws.onerror=()=>{if(!state.connected)failed('Falha ao conectar ao servidor')};
     ws.onclose=()=>{
       if(state.ws!==ws)return;
       state.connecting=false;
       if(state.connected){
-        cancelPointerSequence();state.connected=false;state.onlineCodes.delete(code);toast('Computador desconectado');
+        cancelPointerSequence();state.connected=false;resetVideo();state.onlineCodes.delete(code);toast('Computador desconectado');
         showView('homeView');renderLists();renderCurrentPcStatus();
       }
       updateConnectButton();
@@ -284,7 +284,7 @@ function handleMessage(e,code,secret,timeout){
       failed(m);try{state.ws.close()}catch{};return;
     }
     if(o.type==='ready'&&o.paired){
-      clearTimeout(timeout);state.connected=true;state.connecting=false;
+      clearTimeout(timeout);state.connected=true;state.connecting=false;watchVideo();
       state.canAdmin=((o.access_level||o.access||'admin')+'').toLowerCase()!=='basic';
       state.onlineCodes.add(code);setStatus('Conectado');state.currentCode=code;
       sendAdaptiveStreamProfile('connect');setTimeout(requestSharpFrame,160);
@@ -323,7 +323,7 @@ function handleMessage(e,code,secret,timeout){
     }
     if(o.type==='secure_attention_result'){
       clearTimeout(state.cadTimer);state.cadPending=false;
-      if(o.ok===true){toast('Ctrl + Alt + Del executado');resetRemoteInputStateForDesktopTransition();scheduleSecureCursorProbe()}
+      if(o.ok===true){toast('Windows confirmou o comando');watchVideo();pauseVideo('Aguardando imagem após Ctrl + Alt + Del…');resetRemoteInputStateForDesktopTransition();scheduleSecureCursorProbe()}
       else if(!state.cadDenied)toast(o.message||'Windows recusou Ctrl + Alt + Del. Verifique o serviço CHV e o acesso completo.');
       postInputRefresh('secure_attention_result');return
     }
@@ -345,6 +345,41 @@ function handleBinary(u){
 }
 function be32(u,o){return ((u[o]<<24)>>>0)+(u[o+1]<<16)+(u[o+2]<<8)+u[o+3]}
 function be16(u,o){return (u[o]<<8)+u[o+1]}
+let decodeStart=0,videoEpoch=0,videoPaused=false,videoTimer=null,videoLast=0;
+function pauseVideo(message){
+  videoPaused=true;
+  $('#remoteScreen').style.visibility='hidden';
+  $('#screenPlaceholder span').textContent=message;
+  $('#screenPlaceholder').style.display='flex';
+  $('#fpsMetric').textContent='— FPS';
+  $('#mbpsMetric').textContent='— Mbps';
+}
+function resetVideo(){
+  clearInterval(videoTimer);videoTimer=null;videoEpoch++;
+  const img=$('#remoteScreen');
+  img.onload=img.onerror=null;
+  img.removeAttribute('src');
+  if(img.dataset.url)URL.revokeObjectURL(img.dataset.url);
+  delete img.dataset.url;
+  state.frameDecoding=false;state.pendingFrame=null;
+  state.fps=state.mbps=0;
+  pauseVideo('Aguardando imagem do computador…');
+}
+function watchVideo(){
+  resetVideo();
+  videoLast=performance.now();
+  videoTimer=setInterval(()=>{
+    if(!state.connected||performance.now()-videoLast<3000)return;
+    if(state.frameDecoding&&performance.now()-decodeStart>3000){
+      const pending=state.pendingFrame;
+      watchVideo();
+      if(pending)frame(pending);
+    }
+    pauseVideo(state.secureDesktop||state.cadPending?
+      'Tela de segurança do Windows • Aguardando a volta da imagem…':
+      'Sem imagem recente • Aguardando o computador remoto…');
+  },750);
+}
 function frame(u){
   if(u.length<10)return;
   // Nunca deixa decodificação antiga formar fila no Safari. Guarda somente o frame mais recente.
@@ -353,6 +388,7 @@ function frame(u){
 }
 function renderFrame(u){
   if(u.length<10)return;
+  const epoch=videoEpoch;decodeStart=performance.now();
   state.frameDecoding=true;
   state.remoteW=be32(u,1);state.remoteH=be32(u,5);
   const now=performance.now(),dt=Math.max(1,now-state.frameAt);state.frameAt=now;
@@ -365,14 +401,23 @@ function renderFrame(u){
   const done=()=>{
     state.frameDecoding=false;
     const next=state.pendingFrame;state.pendingFrame=null;
-    if(next)requestAnimationFrame(()=>renderFrame(next));
+    if(next){
+      state.frameDecoding=true;
+      requestAnimationFrame(()=>{
+        if(epoch!==videoEpoch)return;
+        const latest=state.pendingFrame||next;state.pendingFrame=null;
+        renderFrame(latest);
+      });
+    }
   };
   img.onload=()=>{
+    if(epoch!==videoEpoch||img.dataset.url!==url)return;
+    videoLast=performance.now();videoPaused=false;img.style.visibility='visible';
     if(old)URL.revokeObjectURL(old);
     $('#screenPlaceholder').style.display='none';
     updateCursorVisual();saveThumbnail(false);done();
   };
-  img.onerror=()=>{URL.revokeObjectURL(url);done()};
+  img.onerror=()=>{URL.revokeObjectURL(url);if(old)URL.revokeObjectURL(old);if(epoch===videoEpoch&&img.dataset.url===url)done()};
   img.dataset.url=url;img.src=url;
 }
 
@@ -574,6 +619,7 @@ function audioPacket(u){
 }
 
 function saveThumbnail(force=false){
+  if(videoPaused||state.secureDesktop||state.cadPending)return;
   const code=state.currentCode,img=$('#remoteScreen');
   if(!code||!img?.src||!img.naturalWidth)return;
   const now=Date.now();
@@ -685,7 +731,7 @@ function disconnect(){
   saveThumbnail(true);
   try{state.ws?.close(1000)}catch{}
   state.ws=null;state.connected=false;state.currentCode=null;state.secureDesktop=false;state.portableBlocked=false;clearSecureProbeTimers();
-  $('#remoteScreen').removeAttribute('src');$('#screenPlaceholder').style.display='flex';
+  resetVideo();
   closeEdgeMenu();closeAllSheets();releaseModifiers();
   showView('homeView');setStatus('Pronto para conectar');resetViewTransform();setImmersive(false);updateConnectButton();refreshPresence();
 }
@@ -740,6 +786,8 @@ function applyCursorState(o){
   state.cursorShape=shape;state.cursorEditable=!nextPortable&&!!(o?.editable||shape==='ibeam');state.cursorNumeric=!!o?.numeric;
   if(nextPortable){state.cursorShape='arrow';state.cursorEditable=false}
   const c=$('#mouseCursor');c.dataset.shape=state.cursorShape;c.innerHTML=cursorMarkup(state.cursorShape);updateCursorVisual();
+  if(changed&&state.connected)watchVideo();
+  if(changed&&state.connected)pauseVideo(nextSecure?'Tela de segurança do Windows • Aguardando imagem…':'Retomando a imagem…');
   if(changed&&nextSecure)scheduleSecureCursorProbe();
 }
 function probeCursorState(force=false){
@@ -992,6 +1040,7 @@ function clearCapture(){
   $('#captureSheet').classList.add('hidden');
 }
 function captureRemoteScreen(){
+  if(videoPaused||state.secureDesktop||state.cadPending)return toast('Captura indisponível durante a pausa ou na tela de segurança.');
   const img=$('#remoteScreen');if(!state.connected||!img.naturalWidth||!img.naturalHeight)return toast('Ainda não há imagem para capturar.');
   try{
     const socket=state.ws,canvas=document.createElement('canvas');
