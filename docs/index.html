@@ -80,7 +80,7 @@
           <button id="disconnectBtn" class="danger-small">Desconectar</button>
         </div>
 
-        <div id="screenWrap" class="screen-wrap">
+        <div id="screenWrap" class="screen-wrap" tabindex="-1" aria-label="Tela remota">
           <div id="screenViewport" class="screen-viewport">
             <img id="remoteScreen" draggable="false" alt="Tela remota">
           </div>
@@ -138,6 +138,8 @@
         <div class="session-setting-row"><span>Controle</span><div class="segmented"><button id="sessionMouseBtn" class="active">Mouse</button><button id="sessionTouchBtn">Touch</button></div></div>
         <div class="session-setting-row"><span>Qualidade</span><select id="sessionQuality"><option value="balanced">Equilibrada</option><option value="quality">Alta qualidade</option><option value="speed">Velocidade</option></select></div>
         <button id="sessionFullscreenBtn" class="sheet-action">⛶ Tela cheia</button>
+        <button id="resetViewerInput" class="sheet-action">Reiniciar mouse e teclado</button>
+        <p id="inputHelp" role="status" style="font-size:13px;line-height:1.5;margin:8px 2px 0">Limpa gestos e teclas presas no navegador sem desconectar. Se apenas uma janela não responder, peça a quem está no PC que volte a uma janela comum.</p>
       </div>
     </div>
 
@@ -203,6 +205,6 @@
     </div>
     <div id="toast" class="toast hidden"></div>
   </div>
-  <script src="app.js?v=18"></script>
+  <script src="app.js?v=19"></script>
 </body>
 </html>
