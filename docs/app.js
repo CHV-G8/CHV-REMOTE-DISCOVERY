@@ -8,7 +8,7 @@ const state={
   ws:null,connected:false,canAdmin:true,relay:null,relayOnline:false,healthBusy:false,presenceBusy:false,
   onlineCodes:new Set(),presenceKnown:new Set(),incoming:new Map(),audioCtx:null,audioNext:{65:0,77:0},
   remoteW:0,remoteH:0,frameAt:0,fps:0,mbps:0,
-  pointers:new Map(),gesture:null,longPressTimer:null,longPressFired:false,dragging:false,moved:false,
+  pointers:new Map(),gesture:null,pinchActive:false,pressedMouse:new Map(),longPressTimer:null,longPressFired:false,dragging:false,moved:false,
   cursor:{x:.5,y:.5},lastPointer:null,zoom:1,panX:0,panY:0,
   keyboardComposing:false,edgeGesture:null,menuOpen:false,quickPasswordTarget:null,panGesture:null,
   modifiers:new Set(),ctrlHoldTimer:null,ctrlLong:false,fullscreenFallback:false,sharpTimer:null,lastFocusProbeAt:0,
@@ -236,7 +236,7 @@ async function connect(){
     ws.onerror=()=>{if(!state.connected)failed('Falha ao conectar ao servidor')};
     ws.onclose=()=>{
       if(state.connected){
-        state.connected=false;state.onlineCodes.delete(code);toast('Computador desconectado');
+        cancelPointerSequence();state.connected=false;state.onlineCodes.delete(code);toast('Computador desconectado');
         showView('homeView');renderLists();renderCurrentPcStatus();
       }
       updateConnectButton();
@@ -369,11 +369,17 @@ function queueMouseMove(p,extra={}){
   if(!state.mouseMoveRaf)state.mouseMoveRaf=requestAnimationFrame(()=>{state.mouseMoveRaf=0;flushMouseMove()});
 }
 function sendMouse(action,p,extra={}){
-  if(!state.connected)return;
+  if(!state.connected||state.ws?.readyState!==1)return;
   noteInteraction();
-  if(action==='move'){queueMouseMove(p,extra);return}
+  if(action==='move'){
+    for(const button of state.pressedMouse.keys())state.pressedMouse.set(button,{x:p.x,y:p.y});
+    queueMouseMove(p,extra);return
+  }
   flushMouseMove();
   wsSend({type:'input',kind:'mouse',action,x:p.x,y:p.y,...extra});
+  const button=extra.button||'left';
+  if(action==='down')state.pressedMouse.set(button,{x:p.x,y:p.y});
+  if(action==='up')state.pressedMouse.delete(button);
 }
 function requestImmediateFrame(reason='input'){
   if(!state.connected)return;
@@ -436,7 +442,7 @@ function focusRemoteFieldView(){
 function scheduleKeyboardReframe(){
   clearKeyboardReframeTimers();
   for(const ms of [0,60,150,280,460,700])state.keyboardReframeTimers.push(setTimeout(()=>{
-    if(state.connected&&document.activeElement===$('#nativeKeyboardInput'))focusRemoteFieldView();
+    if(state.connected&&!state.pointers.size&&!state.dragging&&document.activeElement===$('#nativeKeyboardInput'))focusRemoteFieldView();
   },ms));
 }
 function openKeyboardForCursor(numeric=false,force=false){
@@ -466,6 +472,7 @@ function probeTextFocus(p,alreadyOpened=false){
   wsSend({type:'text_focus_probe',x:p.x,y:p.y});
 }
 function resolveTextFocus(editable,numeric=false){
+  if(state.pointers.size||state.dragging||state.pinchActive)return;
   clearTimeout(state.focusProbeTimer);
   const input=$('#nativeKeyboardInput');
   if(!editable){state.keyboardProbeArmed=false;state.keyboardTarget=null;if(state.cursorShape==='ibeam')applyCursorState({shape:'arrow',editable:false});try{input.blur()}catch{};return}
@@ -626,6 +633,7 @@ function renderLists(){
   else{fav.className='list';for(const f of favorites)fav.appendChild(listItem(f,'favorite'))}
 }
 function disconnect(){
+  cancelPointerSequence();releaseModifiers();
   saveThumbnail(true);
   try{state.ws?.close(1000)}catch{}
   state.ws=null;state.connected=false;state.currentCode=null;state.secureDesktop=false;state.portableBlocked=false;clearSecureProbeTimers();
@@ -635,6 +643,7 @@ function disconnect(){
 }
 
 function applyPointerMode(mode){
+  if(settings.pointerMode!==(mode==='touch'?'touch':'mouse'))cancelPointerSequence();
   settings.pointerMode=mode==='touch'?'touch':'mouse';store.set('settings',settings);
   const mouse=settings.pointerMode==='mouse',wrap=$('#screenWrap'),btn=$('#menuModeBtn');
   wrap.classList.toggle('mouse-mode',mouse);
@@ -660,10 +669,7 @@ function normalizeCursorShape(value){
   return aliases[raw]||raw;
 }
 function resetRemoteInputStateForDesktopTransition(){
-  if(state.mouseMoveRaf){cancelAnimationFrame(state.mouseMoveRaf);state.mouseMoveRaf=0}
-  state.pendingMouseMove=null;state.pointers.clear();state.gesture=null;state.edgeGesture=null;
-  state.dragging=false;state.doubleTapDrag=false;state.mouseDragArmed=false;state.moved=false;
-  clearLongPress();clearMouseDragArm();
+  cancelPointerSequence();
   state.keyboardProbeArmed=false;state.keyboardTarget=null;clearTimeout(state.focusProbeTimer);
   const input=$('#nativeKeyboardInput');try{input?.blur()}catch{}
   // Modifier state must not survive a switch from the user's desktop to Winlogon.
@@ -679,7 +685,7 @@ function scheduleSecureCursorProbe(){
 }
 function applyCursorState(o){
   const shape=normalizeCursorShape(o?.shape||'arrow');
-  const nextSecure=!!o?.secure_desktop,nextPortable=!!o?.portable_blocked;
+  const nextSecure=o?.secure_desktop==null?state.secureDesktop:!!o.secure_desktop,nextPortable=o?.portable_blocked==null?state.portableBlocked:!!o.portable_blocked;
   const changed=nextSecure!==state.secureDesktop||nextPortable!==state.portableBlocked;
   if(changed)resetRemoteInputStateForDesktopTransition();
   state.secureDesktop=nextSecure;state.portableBlocked=nextPortable;
@@ -707,14 +713,27 @@ function clearMouseDragArm(){clearTimeout(state.mouseDragArmTimer);state.mouseDr
 function startLongPress(p){
   clearLongPress();state.longPressFired=false;
   state.longPressTimer=setTimeout(()=>{
-    if(state.dragging||state.doubleTapDrag)return;
+    if(!state.connected||state.pointers.size!==1||state.pinchActive||state.dragging||state.doubleTapDrag||state.moved)return;
     state.longPressFired=true;clearMouseDragArm();
     const target=settings.pointerMode==='mouse'?state.cursor:p;
     clickAt(target,'right');try{navigator.vibrate?.(18)}catch{};toast('Clique direito');
   },620);
 }
+function releasePressedMouse(){
+  flushMouseMove();
+  for(const [button,p] of [...state.pressedMouse])sendMouse('up',p,{button,buttons:0});
+  state.pressedMouse.clear();
+}
 function resetGestureFlags(){
+  releasePressedMouse();
   state.moved=false;state.dragging=false;state.doubleTapDrag=false;state.longPressFired=false;state.lastPointer=null;state.panGesture=null;clearLongPress();clearMouseDragArm();
+}
+function cancelPointerSequence(){
+  const ids=[...state.pointers.keys()],edgeId=state.edgeGesture?.id;
+  state.pointers.clear();state.gesture=null;state.pinchActive=false;state.edgeGesture=null;
+  state.lastTapAt=0;state.lastTapPos=null;resetGestureFlags();
+  const wrap=$('#screenWrap');
+  for(const id of [...ids,edgeId])if(id!=null)try{if(wrap.hasPointerCapture?.(id))wrap.releasePointerCapture(id)}catch{}
 }
 function fitImageBase(){
   const wr=$('#screenWrap').getBoundingClientRect();
@@ -743,84 +762,101 @@ function followCursorPan(){
 function pointerDown(e){
   if(!state.connected)return;
   if(e.target.closest?.('button,.edge-menu,.edge-submenu'))return;
-  const wr=$('#screenWrap').getBoundingClientRect();
-  if(e.clientX-wr.left<=24){e.preventDefault();state.edgeGesture={id:e.pointerId,startX:e.clientX,startY:e.clientY};return}
-  e.preventDefault();$('#screenWrap').setPointerCapture?.(e.pointerId);
-  const now=performance.now();
-  state.pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,time:now});
-  if(state.pointers.size===2){clearLongPress();clearMouseDragArm();state.gesture=pinchSnapshot();return}
-  if(state.pointers.size>2)return;
+  if(e.pointerType==='mouse'&&e.button!==0&&e.button!==2)return;
+  e.preventDefault();
+  const wrap=$('#screenWrap'),wr=wrap.getBoundingClientRect(),b=imageBox();
+  try{wrap.setPointerCapture?.(e.pointerId)}catch{}
+  // The edge swipe remains available in the margin, never over remote pixels.
+  if(!state.pointers.size&&e.pointerType==='touch'&&e.clientX-wr.left<=24&&e.clientX<b.left){
+    state.edgeGesture={id:e.pointerId,startX:e.clientX,startY:e.clientY};return;
+  }
+  if(state.edgeGesture){state.edgeGesture=null}
+  if(!state.pointers.size){resetGestureFlags();state.pinchActive=false;state.gesture=null}
+  clearKeyboardReframeTimers();
+  const now=performance.now(),physical=e.pointerType==='mouse';
+  state.pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,time:now,physical,button:e.button===2?'right':'left'});
+  if(state.pointers.size>=2){
+    resetGestureFlags();state.lastTapAt=0;state.lastTapPos=null;state.pinchActive=true;
+    if(state.pointers.size===2)state.gesture=pinchSnapshot();return;
+  }
+  if(physical){
+    const p=normalizedPoint(e.clientX,e.clientY);state.cursor={...p};
+    sendMouse('down',p,{button:e.button===2?'right':'left',buttons:e.button===2?2:1});state.dragging=true;updateCursorVisual();return;
+  }
   state.lastPointer={x:e.clientX,y:e.clientY,time:now};
   if(settings.pointerMode==='mouse'){
-    // Prime Safari only from the CURRENT desktop's live cursor state. Desktop
-    // transitions reset cursorEditable/keyboard state so Ctrl+Alt+Del cannot leave
-    // the controller stuck permanently in text-entry mode.
-    if(!state.portableBlocked&&(state.cursorEditable||state.cursorShape==='ibeam'))openKeyboardForCursor(state.cursorNumeric);
     const lp=state.lastTapPos;
     const doubleTap=!!lp&&now-state.lastTapAt<=420&&Math.hypot(e.clientX-lp.x,e.clientY-lp.y)<=38;
     if(doubleTap){
       state.doubleTapDrag=true;state.dragging=true;state.lastTapAt=0;state.lastTapPos=null;
-      clearLongPress();clearMouseDragArm();flushMouseMove();sendMouse('down',state.cursor,{button:'left',buttons:1});
+      sendMouse('down',state.cursor,{button:'left',buttons:1});
     }else{
-      clearMouseDragArm();const pid=e.pointerId;
-      state.mouseDragArmTimer=setTimeout(()=>{if(state.pointers.has(pid)&&!state.moved&&!state.longPressFired&&!state.doubleTapDrag)state.mouseDragArmed=true},190);
+      const pid=e.pointerId;
+      state.mouseDragArmTimer=setTimeout(()=>{if(state.pointers.size===1&&state.pointers.has(pid)&&!state.moved&&!state.longPressFired&&!state.pinchActive)state.mouseDragArmed=true},190);
       startLongPress(state.cursor);
     }
-  }else{
-    armKeyboardProbe(false);
-    startLongPress(normalizedPoint(e.clientX,e.clientY));
-  }
+  }else startLongPress(normalizedPoint(e.clientX,e.clientY));
 }
 function pointerMove(e){
   if(state.edgeGesture&&state.edgeGesture.id===e.pointerId){e.preventDefault();if(e.clientX-state.edgeGesture.startX>42){openEdgeMenu();state.edgeGesture=null}return}
   const ptr=state.pointers.get(e.pointerId);if(!ptr)return;
   e.preventDefault();const prev={x:ptr.x,y:ptr.y};ptr.x=e.clientX;ptr.y=e.clientY;
-  if(state.pointers.size>=2){clearLongPress();clearMouseDragArm();handlePinch();return}
+  if(state.pinchActive){if(state.pointers.size>=2)handlePinch();return}
   const dx=e.clientX-prev.x,dy=e.clientY-prev.y;
-  if(Math.hypot(e.clientX-ptr.startX,e.clientY-ptr.startY)>6){state.moved=true;clearLongPress()}
+  if(Math.hypot(e.clientX-ptr.startX,e.clientY-ptr.startY)>6){state.moved=true;clearLongPress();if(!state.mouseDragArmed)clearMouseDragArm()}
+  if(ptr.physical){
+    if((e.buttons& (ptr.button==='right'?2:1))===0){cancelPointerSequence();return}
+    const point=normalizedPoint(e.clientX,e.clientY);state.cursor={...point};sendMouse('move',point,{button:ptr.button,buttons:e.buttons});updateCursorVisual();return;
+  }
+  if(state.longPressFired)return;
   if(settings.pointerMode==='mouse'){
     if(!state.moved)return;
     const before={x:state.cursor.x,y:state.cursor.y},wr=$('#screenWrap').getBoundingClientRect();
-    if(state.mouseDragArmed&&!state.dragging){state.dragging=true;sendMouse('down',before,{button:'left'})}
+    if(state.mouseDragArmed&&!state.dragging){state.dragging=true;sendMouse('down',before,{button:'left',buttons:1});clearMouseDragArm()}
     state.cursor.x=Math.max(0,Math.min(1,state.cursor.x+dx/Math.max(150,wr.width*.78)));
     state.cursor.y=Math.max(0,Math.min(1,state.cursor.y+dy/Math.max(150,wr.height*.78)));
     sendMouse('move',state.cursor,state.dragging?{button:'left',buttons:1}:{});probeCursorState();
     if(state.zoom>1)followCursorPan();else updateCursorVisual();
   }else if(state.moved){
     const point=normalizedPoint(e.clientX,e.clientY);
-    if(!state.dragging){state.dragging=true;const start=normalizedPoint(ptr.startX,ptr.startY);sendMouse('down',start,{button:'left'})}
+    if(!state.dragging){state.dragging=true;const start=normalizedPoint(ptr.startX,ptr.startY);sendMouse('down',start,{button:'left',buttons:1})}
     sendMouse('move',point,{button:'left',buttons:1});
   }
 }
 function pointerUp(e){
   if(state.edgeGesture&&state.edgeGesture.id===e.pointerId){state.edgeGesture=null;return}
   const ptr=state.pointers.get(e.pointerId);if(!ptr)return;
-  e.preventDefault();clearLongPress();clearTimeout(state.mouseDragArmTimer);
-  const wasMulti=state.pointers.size>1;state.pointers.delete(e.pointerId);
-  if(wasMulti){if(state.pointers.size<2)state.gesture=null;clearMouseDragArm();return}
-  if(state.longPressFired){resetGestureFlags();return}
+  e.preventDefault();clearLongPress();clearMouseDragArm();
+  state.pointers.delete(e.pointerId);
+  if(state.pinchActive){
+    if(state.pointers.size===0){state.pinchActive=false;state.gesture=null;resetGestureFlags()}
+    else if(state.pointers.size===2)state.gesture=pinchSnapshot();
+    return;
+  }
+  if(state.longPressFired){resetGestureFlags();state.lastTapAt=0;state.lastTapPos=null;return}
+  if(ptr.physical){
+    const point=normalizedPoint(e.clientX,e.clientY);state.cursor={...point};sendMouse('move',point,{button:ptr.button,buttons:ptr.button==='right'?2:1});sendMouse('up',point,{button:ptr.button,buttons:0});postInputRefresh('mouse_release');if(!state.moved&&ptr.button==='left')probeTextFocus(point);resetGestureFlags();return;
+  }
   if(settings.pointerMode==='mouse'){
     if(state.dragging){
-      sendMouse('up',state.cursor,{button:'left'});postInputRefresh(state.doubleTapDrag?'double_drag':'drag');
+      sendMouse('up',state.cursor,{button:'left',buttons:0});postInputRefresh(state.doubleTapDrag?'double_drag':'drag');
       if(!state.moved&&state.doubleTapDrag)probeTextFocus(state.cursor);
       state.lastTapAt=0;state.lastTapPos=null;
     }else if(!state.moved){
+      clickAt(state.cursor,'left');
       const keyboardOpened=(document.activeElement===$('#nativeKeyboardInput'))||openKeyboardForCursor(state.cursorNumeric);
-      clickAt(state.cursor,'left');probeTextFocus(state.cursor,keyboardOpened);
+      probeTextFocus(state.cursor,keyboardOpened);
       state.lastTapAt=performance.now();state.lastTapPos={x:e.clientX,y:e.clientY};
     }else{state.lastTapAt=0;state.lastTapPos=null}
   }else{
     const point=normalizedPoint(e.clientX,e.clientY);
-    if(state.dragging){sendMouse('move',point,{button:'left',buttons:1});sendMouse('up',point,{button:'left'});postInputRefresh('touch_drag')}
-    else if(!state.moved){const keyboardOpened=openKeyboardForCursor(false);clickAt(point,'left');probeTextFocus(point,keyboardOpened)}
+    if(state.dragging){sendMouse('move',point,{button:'left',buttons:1});sendMouse('up',point,{button:'left',buttons:0});postInputRefresh('touch_drag')}
+    else if(!state.moved){clickAt(point,'left');probeTextFocus(point)}
   }
   resetGestureFlags();
 }
 function pointerCancel(e){
-  if(state.edgeGesture&&state.edgeGesture.id===e.pointerId){state.edgeGesture=null;return}
-  const ptr=state.pointers.get(e.pointerId);
-  if(ptr&&state.dragging){const point=settings.pointerMode==='mouse'?state.cursor:normalizedPoint(ptr.x,ptr.y);sendMouse('up',point,{button:'left'})}
-  state.pointers.delete(e.pointerId);flushMouseMove();resetGestureFlags();
+  if(state.pointers.has(e.pointerId)||state.edgeGesture?.id===e.pointerId)cancelPointerSequence();
 }
 
 function pinchSnapshot(){
@@ -846,7 +882,7 @@ function applyTransform(){
   requestAnimationFrame(updateCursorVisual);
 }
 function resetViewTransform(){
-  state.zoom=1;state.panX=0;state.panY=0;applyTransform();
+  cancelPointerSequence();state.zoom=1;state.panX=0;state.panY=0;applyTransform();
   state.cursor={x:.5,y:.5};resetGestureFlags();
 }
 function wheel(e){
@@ -903,7 +939,7 @@ function captureRemoteScreen(){
   const img=$('#remoteScreen');if(!img.src)return toast('Ainda não há imagem para capturar.');
   try{const a=document.createElement('a');a.href=img.src;a.download='CHV-Remote-'+Date.now()+'.jpg';document.body.appendChild(a);a.click();a.remove();toast('Captura de tela salva')}catch{toast('Não foi possível salvar a captura')}
 }
-function openEdgeMenu(){state.menuOpen=true;$('#edgeMenu').classList.remove('hidden');$('#edgeHandle').classList.add('hidden')}
+function openEdgeMenu(){cancelPointerSequence();state.menuOpen=true;$('#edgeMenu').classList.remove('hidden');$('#edgeHandle').classList.add('hidden')}
 function closeEdgeMenu(){state.menuOpen=false;$('#edgeMenu')?.classList.add('hidden');$('#quickActionsMenu')?.classList.add('hidden');$('#edgeHandle')?.classList.remove('hidden')}
 function toggleEdgeMenu(){state.menuOpen?closeEdgeMenu():openEdgeMenu()}
 function closeAllSheets(){$$('.sheet').forEach(x=>x.classList.add('hidden'))}
@@ -1084,7 +1120,7 @@ $('#refreshRemoteFilesBtn').onclick=()=>requestRemotePath(state.remotePath||'');
 $('#saveReceivedBtn').onclick=saveReceivedFiles;
 $('#clearReceivedBtn').onclick=()=>{state.receivedReady=[];$('#receivedFileSheet').classList.add('hidden')};
 const sw=$('#screenWrap');
-sw.addEventListener('pointerdown',pointerDown,{passive:false});sw.addEventListener('pointermove',pointerMove,{passive:false});sw.addEventListener('pointerup',pointerUp,{passive:false});sw.addEventListener('pointercancel',pointerCancel,{passive:false});sw.addEventListener('wheel',wheel,{passive:false});sw.addEventListener('contextmenu',e=>e.preventDefault());sw.addEventListener('selectstart',e=>e.preventDefault());sw.addEventListener('dragstart',e=>e.preventDefault());
+sw.addEventListener('pointerdown',pointerDown,{passive:false});sw.addEventListener('pointermove',pointerMove,{passive:false});sw.addEventListener('pointerup',pointerUp,{passive:false});sw.addEventListener('pointercancel',pointerCancel,{passive:false});sw.addEventListener('lostpointercapture',pointerCancel);window.addEventListener('pointerup',e=>{if(state.pointers.has(e.pointerId)||state.edgeGesture?.id===e.pointerId)pointerUp(e)});window.addEventListener('pointercancel',pointerCancel);sw.addEventListener('wheel',wheel,{passive:false});sw.addEventListener('contextmenu',e=>e.preventDefault());sw.addEventListener('selectstart',e=>e.preventDefault());sw.addEventListener('dragstart',e=>e.preventDefault());
 const sessionActive=()=>$('#sessionView').classList.contains('active');
 const blockIOSNativeGesture=e=>{if(!sessionActive())return;if(e.target.closest?.('button,input,textarea,select,.sheet-card'))return;if(e.cancelable)e.preventDefault()};
 ['touchstart','touchmove','touchend','touchcancel','gesturestart','gesturechange','gestureend'].forEach(t=>{
@@ -1107,7 +1143,9 @@ function fullscreenChanged(){
 document.addEventListener('fullscreenchange',fullscreenChanged);document.addEventListener('webkitfullscreenchange',fullscreenChanged);
 window.addEventListener('resize',()=>requestAnimationFrame(()=>{clampPan();applyTransform();requestSharpFrame()}));
 window.addEventListener('orientationchange',()=>setTimeout(()=>{resetViewTransform();requestSharpFrame()},160));
-window.addEventListener('pagehide',()=>{releaseModifiers();flushMouseMove();try{state.ws?.close()}catch{}});
+window.addEventListener('blur',()=>{if(document.activeElement!==$('#nativeKeyboardInput')){cancelPointerSequence();releaseModifiers()}});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){cancelPointerSequence();releaseModifiers()}});
+window.addEventListener('pagehide',()=>{cancelPointerSequence();releaseModifiers();try{state.ws?.close()}catch{}});
 if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 if(store.get('hideInstall',false))$('#installCard').style.display='none';
 
@@ -1124,7 +1162,7 @@ if(window.visualViewport){
   const updateVV=()=>{
     clearTimeout(vvTimer);vvTimer=setTimeout(()=>{
       syncKeyboardViewport();
-      if(state.connected&&document.activeElement===$('#nativeKeyboardInput')&&(state.cursorEditable||state.cursorShape==='ibeam'))scheduleKeyboardReframe();
+      if(state.connected&&!state.pointers.size&&!state.dragging&&document.activeElement===$('#nativeKeyboardInput')&&(state.cursorEditable||state.cursorShape==='ibeam'))scheduleKeyboardReframe();
     },20);
   };
   window.visualViewport.addEventListener('resize',updateVV);
