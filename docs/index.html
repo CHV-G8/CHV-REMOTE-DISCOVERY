@@ -13,7 +13,7 @@
   <link rel="manifest" href="manifest.webmanifest?v=11">
   <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png?v=11">
   <link rel="icon" type="image/png" href="icon-180.png?v=11">
-  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="app.css?v=16">
 </head>
 <body>
   <div id="app">
@@ -194,8 +194,15 @@
       </div>
     </div>
 
+    <div id="captureSheet" class="sheet hidden">
+      <div class="sheet-card capture-card">
+        <div class="sheet-head"><strong>Captura de tela</strong><button id="captureCloseBtn">Fechar</button></div>
+        <img id="capturePreview" alt="Captura da tela remota">
+        <button id="captureSaveBtn" class="primary">Salvar / compartilhar</button>
+      </div>
+    </div>
     <div id="toast" class="toast hidden"></div>
   </div>
-  <script src="app.js?v=15"></script>
+  <script src="app.js?v=16"></script>
 </body>
 </html>

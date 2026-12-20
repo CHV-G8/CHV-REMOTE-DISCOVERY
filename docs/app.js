@@ -19,7 +19,7 @@ const state={
   cursorShape:'arrow',cursorEditable:false,cursorNumeric:false,cursorProbeAt:0,
   remotePath:'',remoteParent:'',remoteEntries:[],remoteSelected:new Set(),receivedReady:[],
   remotePermissions:{audio:true,microphone:true,full_control:true},keyboardReframeTimers:[],keyboardTarget:null,
-  secureDesktop:false,portableBlocked:false,secureProbeTimers:[],filePicker:null,fileSelectionSocket:null,filePickerSerial:0,fileReturnTimers:[],suppressRemoteKeyboard:false,fileSending:false
+  secureDesktop:false,portableBlocked:false,secureProbeTimers:[],filePicker:null,fileSelectionSocket:null,filePickerSerial:0,fileReturnTimers:[],suppressRemoteKeyboard:false,fileSending:false,captureBlob:null,captureUrl:null,localExport:false,localExportTimer:null,cadPending:false,cadTimer:null,cadDenied:false
 };
 const settings=Object.assign({
   quality:'balanced',savePasswords:false,autoAudio:true,autoMic:true,pointerMode:'mouse'
@@ -310,7 +310,7 @@ function handleMessage(e,code,secret,timeout){
       state.remotePermissions={
         audio:o.audio!==false,
         microphone:o.microphone!==false,
-        full_control:o.full_control!==false&&o.elevated!==false
+        full_control:o.full_control!==false&&o.elevated!==false&&o.privileged!==false
       };
       const ab=$('#actionAudioBtn'),mb=$('#actionMicBtn');
       if(ab){ab.disabled=!state.remotePermissions.audio;ab.classList.toggle('active',state.remotePermissions.audio&&!!settings.autoAudio)}
@@ -322,15 +322,19 @@ function handleMessage(e,code,secret,timeout){
       return;
     }
     if(o.type==='secure_attention_result'){
-      toast(o.ok?'Ctrl + Alt + Del executado':'Não foi possível executar Ctrl + Alt + Del neste computador');
-      if(o.ok){resetRemoteInputStateForDesktopTransition();scheduleSecureCursorProbe()}
+      clearTimeout(state.cadTimer);state.cadPending=false;
+      if(o.ok===true){toast('Ctrl + Alt + Del executado');resetRemoteInputStateForDesktopTransition();scheduleSecureCursorProbe()}
+      else if(!state.cadDenied)toast(o.message||'Windows recusou Ctrl + Alt + Del. Verifique o serviço CHV e o acesso completo.');
       postInputRefresh('secure_attention_result');return
     }
     if(o.type==='reveal_received_folder_result'){toast(o.ok?'Pasta CHV Remote aberta no computador':'Não foi possível abrir a pasta no computador');return}
     if(o.type==='file_list'){renderRemoteFileList(o);return}
     if(o.type==='file_list_error'){toast('Não foi possível abrir essa pasta no computador');return}
     if(o.type==='file_offer'){acceptFile(o);return}
-    if(o.type==='permission_denied')toast(o.message||'Ação bloqueada pelo computador remoto');
+    if(o.type==='permission_denied'){
+      if(o.feature==='privileged'){state.cadDenied=true;state.cadPending=false;clearTimeout(state.cadTimer)}
+      toast(o.message||'Ação bloqueada pelo computador remoto');
+    }
     return;
   }
   handleBinary(new Uint8Array(e.data));
@@ -522,9 +526,14 @@ function sendKey(key,down){if(state.connected){noteInteraction();wsSend({type:'i
 function tapKey(k){sendKey(k,true);sendKey(k,false)}
 function typeText(t){for(const ch of t)tapKey(ch)}
 function sendCtrlAltDel(){
-  if(!state.connected)return;
-  wsSend({type:'secure_attention_request',sequence:'ctrl_alt_del'});
-  postInputRefresh('secure_attention');
+  if(!state.connected||state.ws?.readyState!==1)return;
+  if(state.cadPending)return;
+  if(!state.canAdmin||!state.remotePermissions.full_control)return toast('Autorize Acesso completo no CHV Remote instalado no Windows.');
+  cancelPointerSequence();releaseModifiers();suspendRemoteKeyboardForFiles();closeAllSheets();closeEdgeMenu();
+  state.cadPending=true;state.cadDenied=false;
+  // Same secure-attention request as the native Windows controller.
+  wsSend({type:'secure_attention_request'});
+  state.cadTimer=setTimeout(()=>{state.cadPending=false;toast('Windows não confirmou Ctrl + Alt + Del. Verifique o serviço CHV.')},25000);
   toast('Solicitando Ctrl + Alt + Del ao computador remoto…');
 }
 function setFeature(feature,enabled,silent=false){
@@ -669,6 +678,7 @@ function renderLists(){
   else{fav.className='list';for(const f of favorites)fav.appendChild(listItem(f,'favorite'))}
 }
 function disconnect(){
+  clearTimeout(state.cadTimer);state.cadPending=false;clearTimeout(state.localExportTimer);state.localExport=false;clearCapture();
   state.connecting=false;
   state.filePicker=null;clearFileReturnTimers();state.suppressRemoteKeyboard=false;clearKeyboardViewport();
   cancelPointerSequence();releaseModifiers();
@@ -976,10 +986,45 @@ async function toggleFullscreen(){
   }
   try{await screen.orientation?.lock?.('landscape')}catch{}
 }
-function captureRemoteScreen(){
-  const img=$('#remoteScreen');if(!img.src)return toast('Ainda não há imagem para capturar.');
-  try{const a=document.createElement('a');a.href=img.src;a.download='CHV-Remote-'+Date.now()+'.jpg';document.body.appendChild(a);a.click();a.remove();toast('Captura de tela salva')}catch{toast('Não foi possível salvar a captura')}
+function clearCapture(){
+  if(state.captureUrl)URL.revokeObjectURL(state.captureUrl);
+  state.captureBlob=null;state.captureUrl=null;$('#capturePreview').removeAttribute('src');
+  $('#captureSheet').classList.add('hidden');
 }
+function captureRemoteScreen(){
+  const img=$('#remoteScreen');if(!state.connected||!img.naturalWidth||!img.naturalHeight)return toast('Ainda não há imagem para capturar.');
+  try{
+    const socket=state.ws,canvas=document.createElement('canvas');
+    canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
+    canvas.getContext('2d').drawImage(img,0,0);
+    canvas.toBlob(blob=>{
+      if(!blob||!state.connected||state.ws!==socket)return;
+      clearCapture();cancelPointerSequence();releaseModifiers();suspendRemoteKeyboardForFiles();
+      state.captureBlob=blob;state.captureUrl=URL.createObjectURL(blob);
+      $('#capturePreview').src=state.captureUrl;openSheet('captureSheet');
+    },'image/jpeg',0.94);
+  }catch{toast('Não foi possível capturar a tela')}
+}
+function endLocalExport(){
+  clearTimeout(state.localExportTimer);state.localExport=false;
+  if(state.connected){clearKeyboardViewport();clampPan();applyTransform();requestImmediateFrame('local_export_return')}
+}
+async function saveCapture(){
+  if(!state.captureBlob||!state.captureUrl)return;
+  const file=new File([state.captureBlob],'CHV-Remote-'+Date.now()+'.jpg',{type:'image/jpeg'});
+  state.localExport=true;clearTimeout(state.localExportTimer);
+  try{
+    if(navigator.share&&navigator.canShare?.({files:[file]})){
+      await navigator.share({files:[file],title:'Captura CHV Remote'});endLocalExport();return;
+    }
+    // Never navigate the remote session itself to an image.
+    const link=document.createElement('a');link.href=state.captureUrl;link.download=file.name;
+    link.target='_blank';link.rel='noopener';document.body.appendChild(link);link.click();link.remove();
+    state.localExportTimer=setTimeout(endLocalExport,300000);
+  }catch(err){endLocalExport();if(err?.name!=='AbortError')toast('Não foi possível salvar a captura.')}
+}
+function closeCapture(){clearCapture();restoreAfterFiles()}
+
 function openEdgeMenu(){cancelPointerSequence();state.menuOpen=true;$('#edgeMenu').classList.remove('hidden');$('#edgeHandle').classList.add('hidden')}
 function closeEdgeMenu(){state.menuOpen=false;$('#edgeMenu')?.classList.add('hidden');$('#quickActionsMenu')?.classList.add('hidden');$('#edgeHandle')?.classList.remove('hidden')}
 function toggleEdgeMenu(){state.menuOpen?closeEdgeMenu():openEdgeMenu()}
@@ -1199,11 +1244,13 @@ $('#quickActionsBtn').onclick=e=>{e.stopPropagation();$('#quickActionsMenu').cla
 $('#menuFullscreenBtn').onclick=()=>{closeEdgeMenu();toggleFullscreen()};
 $('#menuDisconnectBtn').onclick=disconnect;
 $('#actionCadBtn').onclick=sendCtrlAltDel;$('#actionScreenshotBtn').onclick=captureRemoteScreen;
+$('#captureSaveBtn').onclick=saveCapture;$('#captureCloseBtn').onclick=closeCapture;
 $('#actionAudioBtn').onclick=async e=>{await ensureAudio();const on=!e.currentTarget.classList.contains('active');if(setFeature('system_audio',on))e.currentTarget.classList.toggle('active',on)};
 $('#actionMicBtn').onclick=async e=>{await ensureAudio();const on=!e.currentTarget.classList.contains('active');if(setFeature('microphone',on))e.currentTarget.classList.toggle('active',on)};
 $('#sessionFullscreenBtn').onclick=()=>{closeAllSheets();toggleFullscreen()};
 const fileSheetIds=new Set(['fileBrowserSheet','sentFileSheet','receivedFileSheet']);
 function dismissSheet(id){
+  if(id==='captureSheet'){closeCapture();return}
   if(fileSheetIds.has(id)){if(state.filePicker)finishFilePicker(state.filePicker.id);else restoreAfterFiles()}
   else $('#'+id)?.classList.add('hidden');
 }
@@ -1261,7 +1308,8 @@ window.addEventListener('focus',scheduleFilePickerReturn);
 window.addEventListener('pageshow',scheduleFilePickerReturn);
 window.addEventListener('blur',()=>{if(state.pointers.size||state.pressedMouse.size||document.activeElement!==$('#nativeKeyboardInput')){cancelPointerSequence();releaseModifiers()}});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){cancelPointerSequence();releaseModifiers()}else scheduleFilePickerReturn()});
-window.addEventListener('pagehide',e=>{cancelPointerSequence();releaseModifiers();if(state.filePicker&&e.persisted)return;try{state.ws?.close()}catch{}});
+window.addEventListener('pagehide',e=>{cancelPointerSequence();releaseModifiers();if(e.persisted||state.filePicker||state.localExport)return;try{state.ws?.close()}catch{}});
+window.addEventListener('pageshow',()=>{if(state.localExport)endLocalExport()});
 if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 if(store.get('hideInstall',false))$('#installCard').style.display='none';
 
