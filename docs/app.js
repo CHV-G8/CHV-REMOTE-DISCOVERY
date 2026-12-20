@@ -39,7 +39,29 @@ function toast(msg){
 }
 function cleanId(v){return (v||'').replace(/\D/g,'').slice(0,6)}
 function inputAllowed(){return !videoPaused&&!state.portableBlocked&&(!state.secureDesktop||(state.canAdmin&&state.remotePermissions.full_control));}
-function wsSend(o){if(o.type==='input'&&!inputAllowed())return;if(state.ws&&state.ws.readyState===1)state.ws.send(JSON.stringify(o))}
+// Only session totals, never key values, coordinates, credentials or IDs.
+let clickCount=0,keyCount=0,nextControlCheck=0;
+function renderInputStatus(){
+  const msg=!state.connected||state.ws?.readyState!==1?'Sem conexão.':
+    state.portableBlocked?'Controle indisponível no modo portátil.':
+    state.cadPending?'Aguardando resposta do Windows.':
+    state.secureDesktop?'O PC informou uma tela protegida.':
+    videoPaused?'Controles pausados até a próxima imagem.':
+    'A Web permite o envio de comandos.';
+  const status=$('#inputHelp'),totals=$('#inputTotals');
+  if(status.textContent!==msg)status.textContent=msg;
+  const counts='Enviados nesta sessão · Cliques '+clickCount+' · Teclas '+keyCount;
+  if(totals.textContent!==counts)totals.textContent=counts;
+}
+function wsSend(o){
+  if(o.type==='input'&&!inputAllowed())return;
+  if(state.ws?.readyState!==1)return;
+  state.ws.send(JSON.stringify(o));
+  if(o.type==='input'&&!state.secureDesktop&&!state.cadPending){
+    if(o.kind==='mouse'&&o.action==='down')clickCount++;
+    if(o.kind==='key'&&o.down===true)keyCount++;
+  }
+}
 function setStatus(msg){$('#connectStatus').textContent=msg;$('#sessionMeta').textContent=msg}
 function showView(id){
   $$('.view').forEach(v=>v.classList.toggle('active',v.id===id));
@@ -395,6 +417,9 @@ function clearDecoder(){
   state.frameAt=state.fps=state.mbps=0;
 }
 function resetVideo(){
+  clickCount=keyCount=nextControlCheck=0;
+  $('#inputTotals').textContent='';
+  $('#inputHelp').textContent='Aguardando conexão.';
   clearInterval(videoTimer);videoTimer=null;
   beforeChange=lastDisplayed=null;lastPacketAt=0;
   clearTimeout(state.cadTimer);state.cadPending=false;
@@ -412,6 +437,14 @@ function waitForVideo(message){
 function checkVideo(){
   if(!state.connected||state.ws?.readyState!==1)return;
   const now=performance.now();
+  if(!$('#sessionSettingsSheet').classList.contains('hidden'))renderInputStatus();
+  // A healthy video stream doesn't imply a fresh desktop state. Only ask
+  // for status. Never clear a remote restriction locally or replay input.
+  if((state.portableBlocked||state.secureDesktop)&&!state.cadPending&&
+     document.visibilityState!=='hidden'&&now>=nextControlCheck){
+    nextControlCheck=now+3000;
+    probeCursorState(true);
+  }
   if(now-videoLast<VIDEO_TIMEOUT)return;
   const stalled=state.frameDecoding&&now-decodeStart>=VIDEO_TIMEOUT;
   if(!videoPaused||stalled){
@@ -426,7 +459,7 @@ function checkVideo(){
     const [width,height]=adaptiveDimensions();
     wsSend({type:'screen_profile',width,height,fit:false,reason:'video_recovery'});
     wsSend({type:'request_frame',reason:'video_recovery'});
-    probeCursorState(true);
+    if(!state.secureDesktop)probeCursorState(true);
     recoveryDelay=Math.min(recoveryDelay*2,30000);
     nextRecovery=now+recoveryDelay;
   }
@@ -1421,7 +1454,7 @@ $('#quickConnectBtn').onclick=quickPasswordConnect;$('#quickPassword').addEventL
 
 // Menu lateral estilo CHV: toque na alça ou arraste da borda esquerda para dentro.
 $('#edgeHandle').onclick=e=>{e.stopPropagation();toggleEdgeMenu()};$('#menuCloseBtn').onclick=closeEdgeMenu;
-$('#sessionSettingsBtn').onclick=()=>openSheet('sessionSettingsSheet');
+$('#sessionSettingsBtn').onclick=()=>{openSheet('sessionSettingsSheet');renderInputStatus()};
 $('#resetViewerInput').onclick=resetViewerInput;
 $('#menuModeBtn').onclick=()=>applyPointerMode(settings.pointerMode==='mouse'?'touch':'mouse');
 $('#menuKeyboardBtn').onclick=()=>openSheet('keyboardSheet');

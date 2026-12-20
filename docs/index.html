@@ -139,7 +139,12 @@
         <div class="session-setting-row"><span>Qualidade</span><select id="sessionQuality"><option value="balanced">Equilibrada</option><option value="quality">Alta qualidade</option><option value="speed">Velocidade</option></select></div>
         <button id="sessionFullscreenBtn" class="sheet-action">⛶ Tela cheia</button>
         <button id="resetViewerInput" class="sheet-action">Reiniciar mouse e teclado</button>
-        <p id="inputHelp" role="status" style="font-size:13px;line-height:1.5;margin:8px 2px 0">Limpa gestos e teclas presas no navegador sem desconectar. Se apenas uma janela não responder, peça a quem está no PC que volte a uma janela comum.</p>
+        <div style="margin-top:12px;border-radius:14px;background:#e4efff;color:#13395f;padding:12px 14px;font-size:13px;line-height:1.5">
+          <strong>Controle remoto · Web R20</strong>
+          <div id="inputHelp" role="status">Aguardando conexão.</div>
+          <div id="inputTotals" style="margin:5px 0;font-variant-numeric:tabular-nums"></div>
+          <small>Os totais mostram o envio pelo navegador. A versão R9.3 não confirma a execução no PC. Nenhuma tecla digitada é salva pelo contador.</small>
+        </div>
       </div>
     </div>
 
@@ -205,6 +210,6 @@
     </div>
     <div id="toast" class="toast hidden"></div>
   </div>
-  <script src="app.js?v=19"></script>
+  <script src="app.js?v=20"></script>
 </body>
 </html>
