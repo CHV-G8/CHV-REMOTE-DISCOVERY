@@ -6,17 +6,20 @@
   <meta name="theme-color" content="#0b1f33">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="format-detection" content="telephone=no">
   <meta name="apple-mobile-web-app-title" content="CHV Remote">
+  <meta name="mobile-web-app-capable" content="yes">
   <title>CHV Remote</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="apple-touch-icon" href="icon.svg">
-  <link rel="stylesheet" href="app.css?v=9">
+  <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="stylesheet" href="app.css">
 </head>
 <body>
   <div id="app">
     <header class="topbar">
-      <div class="brand"><img src="icon.svg" alt=""><div><strong>CHV Remote</strong><span>Controle remoto seguro</span></div></div>
-      <div id="relayBadge" class="badge"><i></i><span>Verificando servidor…</span></div>
+      <div class="brand"><img src="icon-180.png" alt="CHV Remote"><div><strong>CHV Remote</strong><span>Controle remoto seguro</span></div></div>
+      <div id="relayBadge" class="badge checking"><i></i><span>Verificando servidor…</span></div>
     </header>
 
     <main>
@@ -29,27 +32,30 @@
         <div class="card connect-card">
           <div class="card-title"><span class="icon">▣</span><div><strong>Conexão remota</strong><small>Informe os dados do computador</small></div></div>
           <label>ID de 6 dígitos</label>
-          <input id="remoteId" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000">
+          <div class="id-with-status">
+            <input id="remoteId" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000">
+            <div id="remoteStatus" class="pc-status unknown" title="Status do computador"><i></i></div>
+          </div>
+          <div id="remoteStatusText" class="remote-status-text">Digite o ID para verificar o computador</div>
           <label>Senha</label>
           <div class="password-row"><input id="remotePassword" type="password" maxlength="64" autocomplete="off" placeholder="Senha do CHV Remote"><button id="showPassword" class="ghost" aria-label="Mostrar senha">◉</button></div>
-          <div class="mode-row"><button class="seg active" data-mode="basic">Básico</button><button class="seg" data-mode="admin">Administrador</button></div>
           <button id="connectBtn" class="primary" disabled>Conectar</button>
           <div id="connectStatus" class="status-line">Pronto para conectar</div>
         </div>
 
         <div id="installCard" class="card install-card">
           <strong>Instalar no iPhone</strong>
-          <p>No Safari, toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.</p>
+          <p>No Safari, toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>. O ícone oficial do CHV Remote será usado.</p>
           <button id="hideInstall" class="secondary">Entendi</button>
         </div>
 
-        <div class="section-head"><h2>Acesso rápido</h2><button id="clearFavorites" class="text-btn">Limpar</button></div>
-        <div id="favorites" class="list empty"><span>Nenhum favorito ainda.</span></div>
+        <div class="section-head"><h2>Acesso rápido</h2><button id="clearQuick" class="text-btn">Limpar</button></div>
+        <div id="quickAccess" class="list empty"><span>Nenhuma conexão recente.</span></div>
       </section>
 
-      <section id="historyView" class="view">
-        <div class="section-head"><h1>Histórico</h1><button id="clearHistory" class="text-btn">Limpar</button></div>
-        <div id="history" class="list empty"><span>Nenhuma conexão ainda.</span></div>
+      <section id="favoritesView" class="view">
+        <div class="section-head"><h1>Favoritos</h1><button id="clearFavorites" class="text-btn">Limpar</button></div>
+        <div id="favorites" class="list empty"><span>Nenhum favorito ainda.</span></div>
       </section>
 
       <section id="settingsView" class="view">
@@ -57,47 +63,139 @@
         <div class="card settings-card">
           <label>Qualidade da imagem</label>
           <select id="quality"><option value="balanced">Equilibrada</option><option value="quality">Alta qualidade</option><option value="speed">Maior velocidade</option></select>
-          <div class="setting-row"><div><strong>Salvar senhas</strong><small>Armazena apenas neste iPhone</small></div><input id="savePasswords" type="checkbox"></div>
-          <div class="setting-row"><div><strong>Áudio do sistema</strong><small>Ativar automaticamente em acesso Administrador</small></div><input id="autoAudio" type="checkbox"></div>
-          <div class="setting-row"><div><strong>Microfone remoto</strong><small>Ouvir o microfone do computador remoto</small></div><input id="autoMic" type="checkbox"></div>
+          <div class="setting-row"><div><strong>Salvar senhas</strong><small>Armazena somente neste dispositivo</small></div><input id="savePasswords" type="checkbox"></div>
+          <div class="setting-row"><div><strong>Áudio do sistema</strong><small>Ativo automaticamente quando o computador remoto permitir</small></div><input id="autoAudio" type="checkbox"></div>
+          <div class="setting-row"><div><strong>Microfone remoto</strong><small>Ativo automaticamente quando o computador remoto permitir</small></div><input id="autoMic" type="checkbox"></div>
+          <div class="setting-row"><div><strong>Modo de controle padrão</strong><small>Mouse mostra a seta; Touch controla diretamente</small></div>
+            <select id="pointerMode"><option value="mouse">Mouse</option><option value="touch">Touch Screen</option></select>
+          </div>
         </div>
-        <div class="card settings-card"><strong>Servidor automático</strong><p>Endereço atualizado pelo GitHub.</p><button id="retryDiscovery" class="text-btn">Verificar servidor</button><p id="discoveryStatus" role="status"></p></div>
-        <div class="card about"><strong>CHV Remote Web App</strong><p>Versão PWA R9 • iPhone/iPad • conexão via CHV Relay.</p></div>
+        <div class="card about"><strong>CHV Remote Web App</strong><p>Versão PWA 3.4.0 • conexão via CHV Relay • teclado e transferências móveis otimizados.</p></div>
       </section>
 
       <section id="sessionView" class="view session-view">
         <div class="session-bar">
-          <button id="backSession" class="round">‹</button>
+          <button id="backSession" class="round" aria-label="Voltar">‹</button>
           <div><strong id="sessionTitle">CHV Remote</strong><small id="sessionMeta">Conectando…</small></div>
           <button id="disconnectBtn" class="danger-small">Desconectar</button>
         </div>
+
         <div id="screenWrap" class="screen-wrap">
-          <img id="remoteScreen" draggable="false" alt="Tela remota">
+          <div id="screenViewport" class="screen-viewport">
+            <img id="remoteScreen" draggable="false" alt="Tela remota">
+          </div>
+          <div id="mouseCursor" class="remote-cursor" aria-hidden="true">
+            <svg viewBox="0 0 32 42" aria-hidden="true"><path d="M3 2 L3 32 L11 24 L17 39 L23 36 L17 22 L29 22 Z"/></svg>
+          </div>
           <div id="screenPlaceholder"><div class="spinner"></div><span>Aguardando imagem do computador…</span></div>
-          <div id="remoteCursor" hidden aria-hidden="true">➤</div><div class="metrics"><span id="fpsMetric">0 FPS</span><span id="mbpsMetric">0 Mbps</span></div>
+          <div class="metrics"><span id="fpsMetric">0 FPS</span><span id="mbpsMetric">0 Mbps</span></div>
+          <div id="zoomBadge" class="zoom-badge hidden">100%</div>
+          <div id="controlBadge" class="control-badge">Mouse</div>
+
+          <button id="edgeHandle" class="edge-handle" aria-label="Abrir menu da sessão"><span></span></button>
+          <div id="edgeMenu" class="edge-menu hidden" aria-label="Menu da sessão">
+            <button id="menuCloseBtn" class="edge-bubble danger" aria-label="Fechar menu">×<small>Fechar</small></button>
+            <button id="sessionSettingsBtn" class="edge-bubble" aria-label="Configurações da sessão">⚙<small>Sessão</small></button>
+            <button id="menuModeBtn" class="edge-bubble" aria-label="Mouse ou Touch Screen">➤<small>Mouse</small></button>
+            <button id="menuKeyboardBtn" class="edge-bubble" aria-label="Teclado">⌨<small>Teclado</small></button>
+            <button id="menuFilesBtn" class="edge-bubble" aria-label="Arquivos">↥<small>Arquivos</small></button>
+            <button id="quickActionsBtn" class="edge-bubble accent" aria-label="Ações rápidas">⚡<small>Ações</small></button>
+            <button id="menuFullscreenBtn" class="edge-bubble" aria-label="Tela cheia">⛶<small>Tela cheia</small></button>
+            <button id="menuDisconnectBtn" class="edge-bubble danger" aria-label="Finalizar sessão">↪<small>Sair</small></button>
+          </div>
+
+          <div id="quickActionsMenu" class="edge-submenu hidden">
+            <button id="actionCadBtn" class="edge-bubble">⌘<small>Ctrl Alt Del</small></button>
+            <button id="actionScreenshotBtn" class="edge-bubble">◉<small>Captura</small></button>
+            <button id="actionAudioBtn" class="edge-bubble">♫<small>Áudio</small></button>
+            <button id="actionMicBtn" class="edge-bubble">●<small>Microfone</small></button>
+          </div>
         </div>
-        <button id="floatToggle" aria-expanded="false" aria-label="Menu de controle">☰</button><aside id="floatPanel" hidden><strong>Controle remoto</strong><button id="modeTouch" class="active">Touchscreen</button><button id="modeMouse">Seta / mouse</button><button id="modePan">Mover tela</button><div class="zoom-row"><button id="zoomOut">−</button><span id="zoomValue">100%</span><button id="zoomIn">+</button></div><button id="zoomReset">Ajustar à tela</button><button id="leftClick">Clique esquerdo</button><button id="rightClick">Clique direito</button><button id="doubleClick">Duplo clique</button><button id="dragToggle">Segurar / soltar</button><button id="scrollUp">Rolar acima</button><button id="scrollDown">Rolar abaixo</button></aside><div class="toolbar">
-          <button id="keyboardBtn">⌨<span>Teclado</span></button>
-          <button id="copyBtn">⇩<span>Copiar</span></button>
-          <button id="pasteBtn">⇧<span>Colar</span></button>
-          <button id="fileBtn">↥<span>Arquivo</span></button>
-          <button id="audioBtn">♫<span>Áudio</span></button>
-          <button id="micBtn">◉<span>Microfone</span></button>
-        </div>
+
         <input id="fileInput" type="file" hidden multiple>
+        <input id="nativeKeyboardInput" class="native-keyboard-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" aria-label="Teclado remoto">
       </section>
     </main>
 
     <nav id="bottomNav" class="bottom-nav">
       <button data-view="homeView" class="active"><span>⌁</span>Conectar</button>
-      <button data-view="historyView"><span>◷</span>Histórico</button>
+      <button data-view="favoritesView"><span>★</span>Favoritos</button>
       <button data-view="settingsView"><span>⚙</span>Ajustes</button>
     </nav>
 
-    <div id="keyboardSheet" class="sheet hidden"><div class="sheet-card"><div class="sheet-head"><strong>Teclado remoto</strong><button id="closeKeyboard">Fechar</button></div><textarea id="keyboardText" rows="3" placeholder="Digite aqui…"></textarea><div class="key-actions"><button data-key="ENTER">Enter</button><button data-key="BACKSPACE">⌫</button><button data-key="ESC">Esc</button><button id="sendText" class="primary">Enviar texto</button></div></div></div>
+    <div id="passwordSheet" class="sheet hidden">
+      <div class="sheet-card password-sheet-card">
+        <div class="sheet-head"><div><strong>Senha do computador</strong><small id="passwordSheetId">ID</small></div><button id="closePasswordSheet">Fechar</button></div>
+        <label>Senha</label>
+        <div class="password-row"><input id="quickPassword" type="password" maxlength="64" autocomplete="off" placeholder="Senha do CHV Remote"><button id="showQuickPassword" class="ghost" aria-label="Mostrar senha">◉</button></div>
+        <button id="quickConnectBtn" class="primary">Conectar</button>
+      </div>
+    </div>
+
+    <div id="sessionSettingsSheet" class="sheet hidden">
+      <div class="sheet-card">
+        <div class="sheet-head"><strong>Configurações da sessão</strong><button data-close-sheet="sessionSettingsSheet">Fechar</button></div>
+        <div class="session-setting-row"><span>Controle</span><div class="segmented"><button id="sessionMouseBtn" class="active">Mouse</button><button id="sessionTouchBtn">Touch</button></div></div>
+        <div class="session-setting-row"><span>Qualidade</span><select id="sessionQuality"><option value="balanced">Equilibrada</option><option value="quality">Alta qualidade</option><option value="speed">Velocidade</option></select></div>
+        <button id="sessionFullscreenBtn" class="sheet-action">⛶ Tela cheia</button>
+      </div>
+    </div>
+
+    <div id="keyboardSheet" class="sheet keyboard-sheet hidden">
+      <div class="sheet-card keyboard-card">
+        <div class="sheet-head"><strong>Teclado remoto</strong><button data-close-sheet="keyboardSheet">Fechar</button></div>
+        <div class="keyboard-top-actions">
+          <button id="nativeKeyboardBtn" class="sheet-action">⌨ Teclado do celular</button>
+          <button id="numericKeyboardBtn" class="sheet-action">123 Números</button>
+          <button id="keyboardCadBtn" class="sheet-action danger-lite">Ctrl + Alt + Del</button>
+        </div>
+        <div id="specialKeyboard" class="special-keyboard">
+          <div class="key-row function-row">
+            <button data-key="escape">Esc</button><button data-key="f1">F1</button><button data-key="f2">F2</button><button data-key="f3">F3</button><button data-key="f4">F4</button><button data-key="f5">F5</button><button data-key="f6">F6</button>
+          </div>
+          <div class="key-row function-row">
+            <button data-key="f7">F7</button><button data-key="f8">F8</button><button data-key="f9">F9</button><button data-key="f10">F10</button><button data-key="f11">F11</button><button data-key="f12">F12</button><button data-key="backspace">⌫</button>
+          </div>
+          <div class="key-grid">
+            <button data-key="tab">Tab</button><button data-key="enter">Enter</button><button data-key="insert">Ins</button><button data-key="home">Home</button><button data-key="page up">PgUp</button>
+            <button data-key="delete">Del</button><button data-key="end">End</button><button data-key="page down">PgDn</button><button data-key="print screen">PrtSc</button><button data-key="scroll lock">ScrLk</button><button data-key="num lock">NumLk</button>
+          </div>
+          <div class="key-row arrows-row"><span></span><button data-key="up">↑</button><span></span><button data-key="left">←</button><button data-key="down">↓</button><button data-key="right">→</button></div>
+          <div class="modifier-row">
+            <button id="ctrlKeyBtn" data-modifier="ctrl">Ctrl</button><button data-modifier="shift">Shift</button><button data-modifier="alt">Alt</button><button data-modifier="cmd">Win</button><button data-modifier="altgr">Alt Gr</button>
+          </div>
+          <div id="ctrlShortcutMenu" class="ctrl-shortcuts hidden"><button data-chord="c">Copiar</button><button data-chord="v">Colar</button><button data-chord="x">Recortar</button></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="fileBrowserSheet" class="sheet hidden">
+      <div class="sheet-card file-browser-card">
+        <div class="sheet-head"><div><strong>Gerenciador de arquivos</strong><small>Computador remoto</small></div><button data-close-sheet="fileBrowserSheet">Fechar</button></div>
+        <div class="file-browser-toolbar"><button id="remoteUpBtn" class="secondary">↑ Voltar</button><div id="remotePath" class="remote-path">Este PC</div><button id="refreshRemoteFilesBtn" class="secondary">↻</button></div>
+        <div id="remoteFileList" class="remote-file-list"><div class="file-loading">Carregando…</div></div>
+        <div class="file-browser-actions"><button id="sendFromPhoneBtn" class="sheet-action">↥ Enviar do celular</button><button id="receiveSelectedBtn" class="sheet-action" disabled>↧ Receber selecionado</button></div>
+      </div>
+    </div>
+
+    <div id="sentFileSheet" class="sheet hidden">
+      <div class="sheet-card sent-file-card">
+        <div class="sheet-head"><div><strong>Arquivo enviado</strong><small id="sentFileName">CHV Remote</small></div></div>
+        <p>Arquivo enviado com sucesso para a pasta <b>Downloads / CHV Remote</b> do computador remoto.</p>
+        <div class="sent-file-actions one-action"><button id="closeSentFileBtn" class="primary">OK</button></div>
+      </div>
+    </div>
+
+    <div id="receivedFileSheet" class="sheet hidden">
+      <div class="sheet-card received-file-card">
+        <div class="sheet-head"><div><strong>Arquivo recebido</strong><small id="receivedFileName">CHV Remote</small></div><button id="clearReceivedBtn">Fechar</button></div>
+        <p>No iPhone/iPad, toque em <b>Salvar em Arquivos</b> e escolha ou crie a pasta <b>CHV Remote</b>. Por segurança, o iOS não permite que um site crie ou abra uma pasta do app Arquivos sem sua confirmação.</p>
+        <button id="saveReceivedBtn" class="primary">Salvar em Arquivos</button>
+      </div>
+    </div>
+
     <div id="toast" class="toast hidden"></div>
   </div>
-  <script src="discovery-r7.js?v=9"></script>
-  <script src="app.js?v=9"></script>
+  <script src="app.js"></script>
 </body>
 </html>
