@@ -1,9 +1,8 @@
 {
-  "schema": 2,
+  "schema": 3,
   "service": "chv-relay",
   "status": "offline",
   "url": null,
-  "updated_at": 1797751895,
-  "expires_at": 1797755495,
-  "signature": "MEQCIGjGSiFTvUflcdgmX2FzNrlvHb/t8Z2oIvzWjdqy5axiAiBPbRo0yq/KYx7HSBiRU/c5Uq0reXoZNqNtZTyp2DI+IA=="
+  "updated_at": 1797751984,
+  "expires_at": 1797755584
 }
