@@ -6,14 +6,14 @@ const store={
 };
 const state={
   ws:null,connected:false,canAdmin:true,relay:null,relayOnline:false,healthBusy:false,healthPromise:null,relayCheckedAt:0,connecting:false,presenceBusy:false,
-  onlineCodes:new Set(),presenceKnown:new Set(),incoming:new Map(),audioCtx:null,audioNext:{65:0,77:0},
+  onlineCodes:new Set(),presenceKnown:new Set(),incoming:new Map(),audioCtx:null,audioNext:{65:0,77:0},audioSources:new Map(),audioEnabled:false,micEnabled:false,audioRequestAt:0,audioPacketAt:0,
   remoteW:0,remoteH:0,frameAt:0,fps:0,mbps:0,
   pointers:new Map(),gesture:null,pinchActive:false,pressedMouse:new Map(),longPressTimer:null,longPressFired:false,dragging:false,moved:false,
   cursor:{x:.5,y:.5},lastPointer:null,zoom:1,panX:0,panY:0,
   keyboardComposing:false,edgeGesture:null,menuOpen:false,quickPasswordTarget:null,panGesture:null,
   modifiers:new Set(),ctrlHoldTimer:null,ctrlLong:false,fullscreenFallback:false,sharpTimer:null,lastFocusProbeAt:0,
   currentCode:null,lastThumbAt:0,mouseDragArmTimer:null,mouseDragArmed:false,
-  pendingFrame:null,frameDecoding:false,pendingMouseMove:null,mouseMoveRaf:0,
+  pendingFrame:null,frameDecoding:false,pendingMouseMove:null,mouseMoveRaf:0,decodeMs:0,profileKey:'',profileAt:0,
   lastTapAt:0,lastTapPos:null,doubleTapDrag:false,focusProbeTimer:null,keyboardProbeArmed:false,
   interactionBurstTimer:null,interactionBurst:false,postInputTimers:[],
   cursorShape:'arrow',cursorEditable:false,cursorNumeric:false,cursorProbeAt:0,
@@ -41,18 +41,7 @@ function cleanId(v){return (v||'').replace(/\D/g,'').slice(0,6)}
 function inputAllowed(){return !videoPaused&&!state.portableBlocked&&(!state.secureDesktop||(state.canAdmin&&state.remotePermissions.full_control));}
 // Only session totals, never key values, coordinates, credentials or IDs.
 let clickCount=0,keyCount=0,nextControlCheck=0;
-function renderInputStatus(){
-  const msg=!state.connected||state.ws?.readyState!==1?'Sem conexão.':
-    state.portableBlocked?'Controle indisponível no modo portátil.':
-    state.cadPending?'Aguardando resposta do Windows.':
-    state.secureDesktop?'O PC informou uma tela protegida.':
-    videoPaused?'Controles pausados até a próxima imagem.':
-    'A Web permite o envio de comandos.';
-  const status=$('#inputHelp'),totals=$('#inputTotals');
-  if(status.textContent!==msg)status.textContent=msg;
-  const counts='Enviados nesta sessão · Cliques '+clickCount+' · Teclas '+keyCount;
-  if(totals.textContent!==counts)totals.textContent=counts;
-}
+
 function wsSend(o){
   if(o.type==='input'&&!inputAllowed())return;
   if(state.ws?.readyState!==1)return;
@@ -72,43 +61,31 @@ function showView(id){
   document.body.classList.toggle('session-active',active);
 }
 
-function qProfile(){
-  // O iPhone não precisa receber um JPEG 4K inteiro em 100% de zoom.
-  // A resolução sobe dinamicamente apenas quando o usuário realmente amplia.
-  return settings.quality==='quality'?[1920,1080,'contain']:
-         settings.quality==='speed'?[1280,720,'contain']:[1600,900,'contain'];
+function videoProfile(quality,zoom,decodeMs=0){
+ const high=quality==='quality',fast=quality==='speed';
+ let width=high?2560:fast?1280:1920,height=high?1440:fast?720:1080;
+ if(zoom>=1.45){width=Math.max(width,1920);height=Math.max(height,1080)}
+ if(zoom>=2.15){width=Math.max(width,2560);height=Math.max(height,1440)}
+ if(zoom>=3.25){width=Math.max(width,fast?2560:3840);height=Math.max(height,fast?1440:2160)}
+ const target=high?24:fast?36:30;
+ const fps=decodeMs>0?Math.max(12,Math.min(target,Math.floor(850/Math.max(1,decodeMs)))):target;
+ return {width,height,fps,jpeg_quality:high?92:fast?76:86,subsampling:high?0:fast?2:zoom>=1.45?0:1};
 }
-function streamTuning(){
-  // Keep the encoder below saturation. A saturated JPEG encoder feels slower than
-  // a slightly lower FPS stream because pointer/input packets wait behind frames.
-  return settings.quality==='quality'?{fps:24,jpeg_quality:82,subsampling:2}:
-         settings.quality==='speed'?{fps:36,jpeg_quality:60,subsampling:2}:{fps:30,jpeg_quality:72,subsampling:2};
-}
-function adaptiveDimensions(){
-  let [w,h]=qProfile();
-  if(state.zoom>=1.45){w=Math.max(w,1920);h=Math.max(h,1080)}
-  if(state.zoom>=2.15){w=Math.max(w,2560);h=Math.max(h,1440)}
-  if(state.zoom>=3.25){w=Math.max(w,settings.quality==='quality'?3840:3200);h=Math.max(h,settings.quality==='quality'?2160:1800)}
-  return [w,h];
-}
+function adaptiveDimensions(){const p=videoProfile(settings.quality,state.zoom,state.decodeMs);return [p.width,p.height]}
 function sendAdaptiveStreamProfile(reason='view'){
-  if(!state.connected)return;
-  const [w,h]=adaptiveDimensions(),t=streamTuning();
-  wsSend({type:'screen_profile',width:w,height:h,fit:false,reason});
-  wsSend({type:'stream_tuning',width:w,height:h,fps:t.fps,jpeg_quality:t.jpeg_quality,subsampling:t.subsampling,reason});
+ if(!state.connected)return;
+ const p=videoProfile(settings.quality,state.zoom,state.decodeMs),key=JSON.stringify(p);
+ if(reason!=='connect'&&key===state.profileKey)return;
+ state.profileKey=key;state.profileAt=performance.now();
+ wsSend({type:'screen_profile',width:p.width,height:p.height,fit:false,reason});
+ wsSend({type:'stream_tuning',...p,reason});
 }
 function noteInteraction(){
-  if(!state.connected)return;
-  clearTimeout(state.interactionBurstTimer);
-  if(!state.interactionBurst){
-    state.interactionBurst=true;
-    // 720p is still readable on a phone, while 38 FPS leaves CPU/network headroom
-    // for mouse packets. 45 FPS at 576p was able to saturate slower Windows hosts.
-    wsSend({type:'screen_profile',width:1280,height:720,fit:false,reason:'interactive'});
-    wsSend({type:'stream_tuning',width:1280,height:720,fps:38,jpeg_quality:58,subsampling:2,reason:'interactive'});
-  }
-  state.interactionBurstTimer=setTimeout(()=>{state.interactionBurst=false;sendAdaptiveStreamProfile('settled')},320);
+ if(!state.connected)return;
+ clearTimeout(state.interactionBurstTimer);
+ state.interactionBurstTimer=setTimeout(()=>sendAdaptiveStreamProfile('settled'),320);
 }
+
 function postInputRefresh(reason='input'){
   // request_frame is an event, not a frame queue. Coalescing avoids repeatedly
   // waking the encoder after one click/keystroke and keeps input ahead of video.
@@ -264,7 +241,8 @@ async function connect(){
   state.remotePermissions={audio:true,microphone:true,full_control:false};state.secureDesktop=false;state.portableBlocked=false;clearSecureProbeTimers();
   // connect() originates from a real tap, so resume WebAudio here while iOS still
   // considers it a user gesture. The host permission still decides what is sent.
-  try{await ensureAudio()}catch{}
+  state.audioEnabled=!!settings.autoAudio;state.micEnabled=!!settings.autoMic;
+  if(state.audioEnabled||state.micEnabled)ensureAudio().catch(()=>{});
   if(code.length!==6||secret.length<4)return toast('Informe o ID de 6 dígitos e a senha.');
   state.connecting=true;updateConnectButton();
   if(!state.relayOnline||Date.now()-state.relayCheckedAt>15000){
@@ -315,10 +293,7 @@ function handleMessage(e,code,secret,timeout){
       state.onlineCodes.add(code);setStatus('Conectado');state.currentCode=code;
       sendAdaptiveStreamProfile('connect');setTimeout(requestSharpFrame,160);
       saveConnection(code,secret);
-      $('#actionAudioBtn')?.classList.toggle('active',!!settings.autoAudio);
-      $('#actionMicBtn')?.classList.toggle('active',!!settings.autoMic);
-      if(settings.autoAudio)ensureAudio().then(()=>setFeature('system_audio',true)).catch(()=>{});
-      if(settings.autoMic)ensureAudio().then(()=>setFeature('microphone',true)).catch(()=>{});
+      syncAudioFeatures();
       applyPointerMode(settings.pointerMode);applyCursorState({shape:'arrow',editable:false});setTimeout(()=>probeCursorState(true),120);renderLists();renderCurrentPcStatus();
       return;
     }
@@ -338,13 +313,7 @@ function handleMessage(e,code,secret,timeout){
         microphone:o.microphone!==false,
         full_control:(o.full_control===true||o.elevated===true||o.privileged===true)&&o.full_control!==false&&o.elevated!==false&&o.privileged!==false
       };
-      const ab=$('#actionAudioBtn'),mb=$('#actionMicBtn');
-      if(ab){ab.disabled=!state.remotePermissions.audio;ab.classList.toggle('active',state.remotePermissions.audio&&!!settings.autoAudio)}
-      if(mb){mb.disabled=!state.remotePermissions.microphone;mb.classList.toggle('active',state.remotePermissions.microphone&&!!settings.autoMic)}
-      if(state.remotePermissions.audio&&settings.autoAudio)ensureAudio().then(()=>setFeature('system_audio',true)).catch(()=>{});
-      else if(!state.remotePermissions.audio)setFeature('system_audio',false,true);
-      if(state.remotePermissions.microphone&&settings.autoMic)ensureAudio().then(()=>setFeature('microphone',true)).catch(()=>{});
-      else if(!state.remotePermissions.microphone)setFeature('microphone',false,true);
+      syncAudioFeatures();
       return;
     }
     if(o.type==='secure_attention_result'){
@@ -365,6 +334,8 @@ function handleMessage(e,code,secret,timeout){
     if(o.type==='file_offer'){acceptFile(o);return}
     if(o.type==='permission_denied'){
       if(o.feature==='privileged'){beforeChange=null;state.cadDenied=true;state.cadPending=false;clearTimeout(state.cadTimer)}
+      if(o.feature==='audio'||o.feature==='system_audio'){state.remotePermissions.audio=false;stopAudioSources(65);renderAudioButtons()}
+      if(o.feature==='microphone'){state.remotePermissions.microphone=false;stopAudioSources(77);renderAudioButtons()}
       toast(o.message||'Ação bloqueada pelo computador remoto');
     }
     return;
@@ -418,8 +389,8 @@ function clearDecoder(){
 }
 function resetVideo(){
   clickCount=keyCount=nextControlCheck=0;
-  $('#inputTotals').textContent='';
-  $('#inputHelp').textContent='Aguardando conexão.';
+  stopAudioSources();state.audioPacketAt=state.audioRequestAt=0;state.decodeMs=0;state.profileKey='';state.profileAt=0;
+  clearTimeout(state.interactionBurstTimer);clearTimeout(state.sharpTimer);for(const t of state.postInputTimers)clearTimeout(t);state.postInputTimers=[];
   clearInterval(videoTimer);videoTimer=null;
   beforeChange=lastDisplayed=null;lastPacketAt=0;
   clearTimeout(state.cadTimer);state.cadPending=false;
@@ -437,7 +408,7 @@ function waitForVideo(message){
 function checkVideo(){
   if(!state.connected||state.ws?.readyState!==1)return;
   const now=performance.now();
-  if(!$('#sessionSettingsSheet').classList.contains('hidden'))renderInputStatus();
+  if(document.visibilityState!=='hidden'&&audioAllowed(65)&&now-Math.max(state.audioPacketAt,state.audioRequestAt)>=5000)requestSystemAudio();
   // A healthy video stream doesn't imply a fresh desktop state. Only ask
   // for status. Never clear a remote restriction locally or replay input.
   if((state.portableBlocked||state.secureDesktop)&&!state.cadPending&&
@@ -504,6 +475,8 @@ function renderFrame(u){
       if(!img.naturalWidth||!img.naturalHeight)return;
       const now=performance.now();
       if(now-decodeStart>=VIDEO_TIMEOUT)return;
+      const cost=Math.max(1,now-decodeStart);state.decodeMs=state.decodeMs?state.decodeMs*.9+cost*.1:cost;
+      if(now-state.profileAt>=4000){state.profileAt=now;sendAdaptiveStreamProfile('decoder_budget')}
       const dt=state.frameAt?Math.max(1,now-state.frameAt):0;
       state.frameAt=videoLast=now;
       lastDisplayed=u;
@@ -721,29 +694,78 @@ function setFeature(feature,enabled,silent=false){
   }
   return true;
 }
+function decodeAudioPacket(u){
+ if(u.length<8||![65,77].includes(u[0]))return null;
+ const v=new DataView(u.buffer,u.byteOffset,u.byteLength),rate=v.getUint32(1),channels=v.getUint16(5);
+ if(rate<8000||rate>192000||channels<1||channels>8)return null;
+ let offset=7,bytes=4,frames=0;
+ if(u.length>=19){
+  const n=v.getUint32(7),ms=v.getUint32(11)*4294967296+v.getUint32(15);
+  if(n>0&&n<=rate&&ms>=946684800000&&ms<4102444800000&&u.length===19+n*channels*4){offset=19;frames=n}
+ }
+ if(!frames&&u.length>=9){
+  const n=v.getUint16(7);
+  if(n>0&&n<=rate&&u.length===9+n*channels*2){offset=9;bytes=2;frames=n}
+ }
+ if(!frames){if((u.length-7)%(channels*4)!==0)return null;frames=(u.length-7)/(channels*4)}
+ if(frames<1||frames>rate)return null;
+ const samples=new Float32Array(frames*channels);
+ for(let i=0;i<samples.length;i++){const x=bytes===2?v.getInt16(offset+i*2,true)/32768:v.getFloat32(offset+i*4,true);samples[i]=Number.isFinite(x)?Math.max(-1,Math.min(1,x)):0}
+ return {marker:u[0],rate,channels,frames,samples};
+}
 async function ensureAudio(){
-  if(!state.audioCtx)state.audioCtx=new (window.AudioContext||window.webkitAudioContext)();
-  if(state.audioCtx.state==='suspended')await state.audioCtx.resume();
+ const Ctx=window.AudioContext||window.webkitAudioContext;
+ if(!Ctx)return;
+ if(!state.audioCtx||state.audioCtx.state==='closed'){stopAudioSources();state.audioCtx=new Ctx()}
+ if(state.audioCtx.state!=='running')await state.audioCtx.resume();
+}
+function stopAudioSources(marker){
+ for(const [src,m] of state.audioSources)if(marker==null||m===marker){try{src.stop();src.disconnect()}catch{}state.audioSources.delete(src)}
+ if(marker==null)state.audioNext={65:0,77:0};else state.audioNext[marker]=0;
+}
+function audioAllowed(marker){
+ return state.connected&&state.canAdmin&&(marker===65?state.audioEnabled&&state.remotePermissions.audio:state.micEnabled&&state.remotePermissions.microphone);
+}
+function renderAudioButtons(){
+ const ab=$('#actionAudioBtn'),mb=$('#actionMicBtn');
+ if(ab){ab.disabled=!state.canAdmin||!state.remotePermissions.audio;ab.classList.toggle('active',audioAllowed(65))}
+ if(mb){mb.disabled=!state.canAdmin||!state.remotePermissions.microphone;mb.classList.toggle('active',audioAllowed(77))}
+}
+function requestSystemAudio(){
+ if(!audioAllowed(65))return;
+ state.audioRequestAt=performance.now();setFeature('system_audio',true,true);
+}
+function syncAudioFeatures(){
+ renderAudioButtons();
+ if(audioAllowed(65))requestSystemAudio();else stopAudioSources(65);
+ if(audioAllowed(77))setFeature('microphone',true,true);else stopAudioSources(77);
+ if(audioAllowed(65)||audioAllowed(77))ensureAudio().catch(()=>{});
+}
+function resumeSessionAudio(){if(audioAllowed(65)||audioAllowed(77))ensureAudio().catch(()=>{})}
+function toggleSessionAudio(marker,on){
+ if(!state.connected||!state.canAdmin)return;
+ const system=marker===65,feature=system?'system_audio':'microphone';
+ if(on&&!(system?state.remotePermissions.audio:state.remotePermissions.microphone)){toast('Recurso não liberado no computador remoto');return}
+ if(system)state.audioEnabled=on;else state.micEnabled=on;
+ if(on){ensureAudio().catch(()=>{});if(system)requestSystemAudio();else setFeature(feature,true)}
+ else{setFeature(feature,false,true);stopAudioSources(marker)}
+ renderAudioButtons();
 }
 function audioPacket(u){
-  if(!state.audioCtx||u.length<8)return;
-  const marker=u[0],rate=be32(u,1),channels=be16(u,5);
-  if(rate<8000||channels<1||channels>8)return;
-  let offset=7,samples;
-  if((u.length-offset)%(channels*4)===0){
-    const n=(u.length-offset)/4;samples=new Float32Array(n);
-    const dv=new DataView(u.buffer,u.byteOffset+offset,u.length-offset);
-    for(let i=0;i<n;i++)samples[i]=dv.getFloat32(i*4,true);
-  }else if(u.length>=9){
-    const frames=be16(u,7);offset=9;if(u.length-offset!==frames*channels*2)return;
-    samples=new Float32Array(frames*channels);
-    const dv=new DataView(u.buffer,u.byteOffset+offset,u.length-offset);
-    for(let i=0;i<samples.length;i++)samples[i]=dv.getInt16(i*2,true)/32768;
-  }else return;
-  const frames=samples.length/channels,buf=state.audioCtx.createBuffer(channels,frames,rate);
-  for(let c=0;c<channels;c++){const d=buf.getChannelData(c);for(let f=0;f<frames;f++)d[f]=samples[f*channels+c]}
-  const src=state.audioCtx.createBufferSource();src.buffer=buf;src.connect(state.audioCtx.destination);
-  const t=Math.max(state.audioCtx.currentTime+.02,state.audioNext[marker]||0);src.start(t);state.audioNext[marker]=t+buf.duration;
+ const marker=u[0];if(!audioAllowed(marker))return;
+ const p=decodeAudioPacket(u);if(!p)return;
+ if(marker===65)state.audioPacketAt=performance.now();
+ const ctx=state.audioCtx;
+ if(!ctx||ctx.state!=='running')return;
+ try{
+  const buf=ctx.createBuffer(p.channels,p.frames,p.rate);
+  for(let c=0;c<p.channels;c++){const d=buf.getChannelData(c);for(let f=0;f<p.frames;f++)d[f]=p.samples[f*p.channels+c]}
+  if((state.audioNext[marker]||0)>ctx.currentTime+.35)stopAudioSources(marker);
+  const src=ctx.createBufferSource();src.buffer=buf;src.connect(ctx.destination);
+  const t=Math.max(ctx.currentTime+.035,state.audioNext[marker]||0);
+  state.audioSources.set(src,marker);src.onended=()=>{state.audioSources.delete(src);try{src.disconnect()}catch{}};
+  src.start(t);state.audioNext[marker]=t+buf.duration;
+ }catch{stopAudioSources(marker)}
 }
 
 function saveThumbnail(force=false){
@@ -1196,7 +1218,7 @@ function nativeCompositionEnd(e){state.keyboardComposing=false;if(e.data)typeTex
 function setImmersive(on){
   state.fullscreenFallback=!!on;
   $('#sessionView').classList.toggle('immersive',!!on);document.body.classList.toggle('session-immersive',!!on);document.documentElement.classList.toggle('session-immersive',!!on);
-  $('#menuFullscreenBtn')?.classList.toggle('active',!!on);$('#sessionFullscreenBtn').textContent=on?'⛶ Sair da tela cheia':'⛶ Tela cheia';
+  $('#menuFullscreenBtn')?.classList.toggle('active',!!on);
   setTimeout(()=>{resetViewTransform();requestSharpFrame()},80);
 }
 async function toggleFullscreen(){
@@ -1443,8 +1465,8 @@ $('#sessionQuality').value=settings.quality;
 ['quality','autoAudio','autoMic'].forEach(id=>$('#'+id).onchange=e=>{
   settings[id]=e.target.type==='checkbox'?e.target.checked:e.target.value;store.set('settings',settings);
   if(id==='quality'){$('#sessionQuality').value=settings.quality;requestSharpFrame()}
-  if(state.connected&&id==='autoAudio'){const on=!!settings.autoAudio&&state.remotePermissions.audio;$('#actionAudioBtn')?.classList.toggle('active',on);if(on)ensureAudio().then(()=>setFeature('system_audio',true));else setFeature('system_audio',false,true)}
-  if(state.connected&&id==='autoMic'){const on=!!settings.autoMic&&state.remotePermissions.microphone;$('#actionMicBtn')?.classList.toggle('active',on);if(on)ensureAudio().then(()=>setFeature('microphone',true));else setFeature('microphone',false,true)}
+  if(state.connected&&id==='autoAudio')toggleSessionAudio(65,!!settings.autoAudio);
+  if(state.connected&&id==='autoMic')toggleSessionAudio(77,!!settings.autoMic);
 });
 $('#savePasswords').onchange=e=>{
   settings.savePasswords=e.target.checked;store.set('settings',settings);
@@ -1464,8 +1486,7 @@ $('#quickConnectBtn').onclick=quickPasswordConnect;$('#quickPassword').addEventL
 
 // Menu lateral estilo CHV: toque na alça ou arraste da borda esquerda para dentro.
 $('#edgeHandle').onclick=e=>{e.stopPropagation();toggleEdgeMenu()};$('#menuCloseBtn').onclick=closeEdgeMenu;
-$('#sessionSettingsBtn').onclick=()=>{openSheet('sessionSettingsSheet');renderInputStatus()};
-$('#resetViewerInput').onclick=resetViewerInput;
+$('#sessionSettingsBtn').onclick=()=>openSheet('sessionSettingsSheet');
 $('#menuModeBtn').onclick=()=>applyPointerMode(settings.pointerMode==='mouse'?'touch':'mouse');
 $('#menuKeyboardBtn').onclick=()=>openSheet('keyboardSheet');
 $('#menuFilesBtn').onclick=openRemoteFiles;
@@ -1474,9 +1495,11 @@ $('#menuFullscreenBtn').onclick=()=>{closeEdgeMenu();toggleFullscreen()};
 $('#menuDisconnectBtn').onclick=disconnect;
 $('#actionCadBtn').onclick=sendCtrlAltDel;$('#actionScreenshotBtn').onclick=captureRemoteScreen;
 $('#captureSaveBtn').onclick=saveCapture;$('#captureCloseBtn').onclick=closeCapture;
-$('#actionAudioBtn').onclick=async e=>{await ensureAudio();const on=!e.currentTarget.classList.contains('active');if(setFeature('system_audio',on))e.currentTarget.classList.toggle('active',on)};
-$('#actionMicBtn').onclick=async e=>{await ensureAudio();const on=!e.currentTarget.classList.contains('active');if(setFeature('microphone',on))e.currentTarget.classList.toggle('active',on)};
-$('#sessionFullscreenBtn').onclick=()=>{closeAllSheets();toggleFullscreen()};
+$('#actionAudioBtn').onclick=()=>toggleSessionAudio(65,!state.audioEnabled);
+$('#actionMicBtn').onclick=()=>toggleSessionAudio(77,!state.micEnabled);
+document.addEventListener('pointerup',resumeSessionAudio,{capture:true,passive:true});
+document.addEventListener('click',resumeSessionAudio,{capture:true,passive:true});
+document.addEventListener('touchend',resumeSessionAudio,{capture:true,passive:true});
 const fileSheetIds=new Set(['fileBrowserSheet','sentFileSheet','receivedFileSheet']);
 function dismissSheet(id){
   if(id==='captureSheet'){closeCapture();return}
@@ -1537,7 +1560,7 @@ window.addEventListener('orientationchange',()=>setTimeout(()=>{resetViewTransfo
 window.addEventListener('focus',scheduleFilePickerReturn);
 window.addEventListener('pageshow',scheduleFilePickerReturn);
 window.addEventListener('blur',leaveViewer);
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')leaveViewer();else {checkVideo();scheduleFilePickerReturn()}});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')leaveViewer();else {resumeSessionAudio();checkVideo();scheduleFilePickerReturn()}});
 window.addEventListener('pagehide',e=>{cancelPointerSequence();releaseModifiers();if(e.persisted||state.filePicker||state.localExport)return;try{state.ws?.close()}catch{}});
 window.addEventListener('pageshow',()=>{checkVideo();if(state.localExport)endLocalExport()});
 if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
