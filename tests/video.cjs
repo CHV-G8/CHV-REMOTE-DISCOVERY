@@ -122,6 +122,9 @@ async function connect(){
   send({type:'cursor_state',shape:'arrow'});
   assert.equal(run("normalizeCursorShape('nwse-resize')"),'size_nwse');
   assert.equal(run("normalizeCursorShape('unknown')"),'arrow');
+  assert(run("cursorMarkup('arrow')").includes('L19.2 18.7'));
+  assert(run("cursorMarkup('hand')").includes('M13.5 9.2V16.2'));
+  assert(run("cursorMarkup('ibeam')").includes('M11 4.5H21'));
   console.log('OK: cursores Windows, escala progressiva e ponto de clique');
   const box=run('imageBox()');assert.equal(parseFloat(img.style.width),box.width);
   assert.equal(parseFloat(img.style.height),box.height);
