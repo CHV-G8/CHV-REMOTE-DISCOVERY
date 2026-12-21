@@ -124,6 +124,10 @@ async function connect(){
   run("settings.quality='quality';state.zoom=4;state.decodeMs=0;state.profileKey='';sendAdaptiveStreamProfile('zoom')");
   const profile=events.filter(e=>e.type==='stream_tuning').at(-1);
   assert.equal(profile.width,5120);assert.equal(profile.jpeg_quality,96);assert.equal(profile.subsampling,0);
+  const fastProfile=run("videoProfile('quality',4,0,0)"),loadProfile=run("videoProfile('quality',4,50,2)");
+  assert.equal(fastProfile.fps,40);assert.equal(loadProfile.fps,20);
+  assert.equal(loadProfile.width,fastProfile.width);assert.equal(loadProfile.height,fastProfile.height);
+  assert.equal(loadProfile.subsampling,0);assert.equal(loadProfile.jpeg_quality,92);
   const profilesBefore=count('stream_tuning');run('noteInteraction();noteInteraction()');
   assert.equal(count('stream_tuning'),profilesBefore);
   run("settings.quality='balanced';resetViewTransform();sendAdaptiveStreamProfile('reset')");

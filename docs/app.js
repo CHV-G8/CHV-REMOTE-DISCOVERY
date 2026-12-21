@@ -13,7 +13,7 @@ const state={
   keyboardComposing:false,edgeGesture:null,menuOpen:false,quickPasswordTarget:null,panGesture:null,
   modifiers:new Set(),ctrlHoldTimer:null,ctrlLong:false,fullscreenFallback:false,sharpTimer:null,lastFocusProbeAt:0,
   currentCode:null,lastThumbAt:0,mouseDragArmTimer:null,mouseDragArmed:false,
-  pendingFrame:null,frameDecoding:false,pendingMouseMove:null,mouseMoveRaf:0,decodeMs:0,profileKey:'',profileAt:0,
+  pendingFrame:null,frameDecoding:false,pendingMouseMove:null,mouseMoveRaf:0,decodeMs:0,profileKey:'',profileAt:0,videoTier:0,slowWindows:0,goodWindows:0,statAt:0,statFrames:0,statBytes:0,statPainted:0,metricAt:0,receiveFps:0,
   lastTapAt:0,lastTapPos:null,doubleTapDrag:false,focusProbeTimer:null,keyboardProbeArmed:false,
   interactionBurstTimer:null,interactionBurst:false,postInputTimers:[],
   cursorShape:'arrow',cursorEditable:false,cursorNumeric:false,cursorProbeAt:0,
@@ -61,20 +61,22 @@ function showView(id){
   document.body.classList.toggle('session-active',active);
 }
 
-function videoProfile(quality,zoom,decodeMs=0){
+function videoProfile(quality,zoom,decodeMs=0,tier=0){
  const high=quality==='quality',fast=quality==='speed';
  let width=high?2560:fast?1280:1920,height=high?1440:fast?720:1080;
  if(zoom>=1.45){width=Math.max(width,1920);height=Math.max(height,1080)}
  if(zoom>=2.15){width=Math.max(width,2560);height=Math.max(height,1440)}
  if(zoom>=3.25){width=Math.max(width,fast?2560:high?5120:3840);height=Math.max(height,fast?1440:high?2880:2160)}
- const target=high?24:fast?36:30;
- const fps=decodeMs>0?Math.max(12,Math.min(target,Math.floor(850/Math.max(1,decodeMs)))):target;
- return {width,height,fps,jpeg_quality:high?(zoom>=2?96:94):fast?76:zoom>=2?92:88,subsampling:high?0:fast?2:zoom>=1.45?0:1};
+ const target=high?40:fast?48:45;
+ // Bucket frame-rate requests so minor decoding fluctuations do not reconfigure capture.
+ const fps=decodeMs>0?Math.max(12,Math.min(target,Math.floor(1000/Math.max(1,decodeMs)/5)*5)):target;
+ const base=high?(zoom>=2?96:94):fast?76:zoom>=2?92:88;
+ return {width,height,fps,jpeg_quality:Math.max(high?92:fast?76:86,base-2*Math.max(0,Math.min(2,tier))),subsampling:high?0:fast?2:zoom>=1.45?0:1};
 }
-function adaptiveDimensions(){const p=videoProfile(settings.quality,state.zoom,state.decodeMs);return [p.width,p.height]}
+function adaptiveDimensions(){const p=videoProfile(settings.quality,state.zoom,state.decodeMs,state.videoTier);return [p.width,p.height]}
 function sendAdaptiveStreamProfile(reason='view'){
  if(!state.connected)return;
- const p=videoProfile(settings.quality,state.zoom,state.decodeMs),key=JSON.stringify(p);
+ const p=videoProfile(settings.quality,state.zoom,state.decodeMs,state.videoTier),key=JSON.stringify(p);
  if(reason!=='connect'&&key===state.profileKey)return;
  state.profileKey=key;state.profileAt=performance.now();
  wsSend({type:'screen_profile',width:p.width,height:p.height,fit:false,reason});
@@ -204,7 +206,7 @@ function probePresence(url,codes,timeoutMs=5000){
   });
 }
 async function refreshPresence(){
-  if(state.presenceBusy||!state.relayOnline||!state.relay)return;
+  if(state.connected||state.connecting||state.presenceBusy||!state.relayOnline||!state.relay)return;
   const codes=uniqueCodes();
   if(!codes.length){state.onlineCodes.clear();state.presenceKnown.clear();renderLists();renderCurrentPcStatus();return}
   state.presenceBusy=true;
@@ -386,10 +388,12 @@ function clearDecoder(){
   delete img.dataset.url;
   state.frameDecoding=false;state.pendingFrame=null;
   state.frameAt=state.fps=state.mbps=0;
+  state.statAt=state.statFrames=state.statBytes=state.statPainted=state.metricAt=state.receiveFps=0;
+  state.slowWindows=state.goodWindows=0;
 }
 function resetVideo(){
   clickCount=keyCount=nextControlCheck=0;
-  stopAudioSources();state.audioPacketAt=state.audioRequestAt=0;state.decodeMs=0;state.profileKey='';state.profileAt=0;
+  stopAudioSources();state.audioPacketAt=state.audioRequestAt=0;state.decodeMs=0;state.profileKey='';state.profileAt=0;state.videoTier=0;
   clearTimeout(state.interactionBurstTimer);clearTimeout(state.sharpTimer);for(const t of state.postInputTimers)clearTimeout(t);state.postInputTimers=[];
   clearInterval(videoTimer);videoTimer=null;
   beforeChange=lastDisplayed=null;lastPacketAt=0;
@@ -441,9 +445,29 @@ function watchVideo(){
   recoveryDelay=VIDEO_TIMEOUT;nextRecovery=videoLast+recoveryDelay;
   videoTimer=setInterval(checkVideo,500);
 }
+function observeVideo(now,bytes){
+  if(!state.statAt)state.statAt=now;
+  state.statFrames++;state.statBytes+=bytes;
+  const dt=now-state.statAt;
+  if(dt<2500)return;
+  const received=state.statFrames*1000/dt,painted=state.statPainted*1000/dt,avg=state.statBytes/Math.max(1,state.statFrames);
+  state.receiveFps=received;state.mbps=state.statBytes*8/(dt*1000);
+  state.statAt=now;state.statFrames=state.statBytes=state.statPainted=0;
+  // Only react to sustained pressure on ordinary video, never a protected screen or a hidden tab.
+  if(videoPaused||state.secureDesktop||state.cadPending||document.visibilityState==='hidden'||settings.quality==='speed'){
+    state.slowWindows=state.goodWindows=0;return;
+  }
+  if(Math.min(received,painted)<18&&avg>96*1024){
+    state.goodWindows=0;
+    if(++state.slowWindows>=2&&state.videoTier<2){state.videoTier++;state.slowWindows=0;sendAdaptiveStreamProfile('sustained_load')}
+  }else if(received>=26&&painted>=23&&state.decodeMs<32){
+    state.slowWindows=0;
+    if(++state.goodWindows>=4&&state.videoTier>0){state.videoTier--;state.goodWindows=0;sendAdaptiveStreamProfile('headroom')}
+  }else{state.slowWindows=state.goodWindows=0}
+}
 function frame(u){
   if(!state.connected||u.length<11||u[9]!==255||u[10]!==216||!be32(u,1)||!be32(u,5))return;
-  const now=performance.now();
+  const now=performance.now();observeVideo(now,u.length);
   // Se o fluxo realmente parou, a área de trabalho pode voltar sem alterações.
   if(now-lastPacketAt>=VIDEO_TIMEOUT&&!state.secureDesktop&&!state.portableBlocked&&!state.cadPending)beforeChange=null;
   lastPacketAt=now;
@@ -487,19 +511,24 @@ function renderFrame(u){
       state.remoteW=w;state.remoteH=h;
       if(sizeChanged){clampPan();layoutRemoteImage()}
       // Report decoded pixels, not the requested stream profile.
-      const detail='Imagem recebida: '+img.naturalWidth+' × '+img.naturalHeight+' pixels';
-      $('#fpsMetric').title=detail;$('#zoomBadge').title=detail;
-      if(dt){
-        const fps=1000/dt,mbps=u.length*8/(1000*dt);
-        state.fps=state.fps?state.fps*.82+fps*.18:fps;
-        state.mbps=state.mbps?state.mbps*.82+mbps*.18:mbps;
+      state.statPainted++;
+      const resumed=videoPaused;
+      if(dt){const fps=1000/dt;state.fps=state.fps?state.fps*.82+fps*.18:fps}
+      // Update labels only twice a second, and do not trigger layout on every JPEG.
+      if(resumed||now-state.metricAt>=500){
+        state.metricAt=now;
+        const detail='Imagem recebida: '+img.naturalWidth+' × '+img.naturalHeight+' pixels | Recebidos: '+state.receiveFps.toFixed(1)+' FPS | Decodificação: '+state.decodeMs.toFixed(1)+' ms';
+        $('#fpsMetric').title=detail;$('#zoomBadge').title=detail;
         $('#fpsMetric').textContent=state.fps.toFixed(0)+' FPS';
         $('#mbpsMetric').textContent=state.mbps.toFixed(1)+' Mbps';
       }
       videoPaused=false;
-      img.style.visibility='visible';$('#mouseCursor').style.visibility='';
-      $('#screenPlaceholder').style.display='none';
-      updateCursorVisual();saveThumbnail(false);
+      if(resumed){
+        img.style.visibility='visible';$('#mouseCursor').style.visibility='';
+        $('#screenPlaceholder').style.display='none';
+      }
+      if(resumed||sizeChanged)updateCursorVisual();
+      // History thumbnail is saved on disconnect, not synchronously during every stream. 
     }finally{done()}
   };
   img.onerror=()=>{
@@ -964,9 +993,10 @@ function probeCursorState(force=false){
 }
 function updateCursorVisual(){
   if(settings.pointerMode!=='mouse')return;
-  const b=imageBox(),c=$('#mouseCursor'),wr=$('#screenWrap').getBoundingClientRect();
-  c.style.left=(b.left-wr.left+state.cursor.x*b.width)+'px';
-  c.style.top=(b.top-wr.top+state.cursor.y*b.height)+'px';
+  const g=remoteImageGeometry(fitImageBase(),state.zoom,state.panX,state.panY),c=$('#mouseCursor');
+  const left=(g.left+state.cursor.x*g.width)+'px',top=(g.top+state.cursor.y*g.height)+'px';
+  if(c.style.left!==left)c.style.left=left;
+  if(c.style.top!==top)c.style.top=top;
 }
 
 function clearLongPress(){
@@ -1482,7 +1512,7 @@ $('#autoAudio').checked=settings.autoAudio;$('#autoMic').checked=settings.autoMi
 $('#sessionQuality').value=settings.quality;
 ['quality','autoAudio','autoMic'].forEach(id=>$('#'+id).onchange=e=>{
   settings[id]=e.target.type==='checkbox'?e.target.checked:e.target.value;store.set('settings',settings);
-  if(id==='quality'){$('#sessionQuality').value=settings.quality;requestSharpFrame()}
+  if(id==='quality'){$('#sessionQuality').value=settings.quality;state.videoTier=state.slowWindows=state.goodWindows=0;requestSharpFrame()}
   if(state.connected&&id==='autoAudio')toggleSessionAudio(65,!!settings.autoAudio);
   if(state.connected&&id==='autoMic')toggleSessionAudio(77,!!settings.autoMic);
 });
@@ -1494,7 +1524,7 @@ $('#savePasswords').onchange=e=>{
   }
 };
 $('#pointerMode').onchange=e=>applyPointerMode(e.target.value);
-$('#sessionQuality').onchange=e=>{settings.quality=e.target.value;$('#quality').value=settings.quality;store.set('settings',settings);requestSharpFrame()};
+$('#sessionQuality').onchange=e=>{settings.quality=e.target.value;$('#quality').value=settings.quality;store.set('settings',settings);state.videoTier=state.slowWindows=state.goodWindows=0;requestSharpFrame()};
 $('#sessionMouseBtn').onclick=()=>applyPointerMode('mouse');$('#sessionTouchBtn').onclick=()=>applyPointerMode('touch');
 
 // Acesso rápido: conecta direto com senha salva; sem senha, pede somente a senha.
@@ -1585,7 +1615,7 @@ if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serv
 if(store.get('hideInstall',false))$('#installCard').style.display='none';
 
 renderLists();applyPointerMode(settings.pointerMode);renderCurrentPcStatus();updateConnectButton();
-const retryRelay=()=>{if(document.visibilityState!=='hidden')refreshRelayHealth().then(updateConnectButton)};
+const retryRelay=()=>{if(!state.connected&&!state.connecting&&document.visibilityState!=='hidden')refreshRelayHealth().then(updateConnectButton)};
 $('#relayBadge').addEventListener('click',()=>refreshRelayHealth());
 window.addEventListener('online',retryRelay);window.addEventListener('pageshow',retryRelay);window.addEventListener('focus',retryRelay);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')retryRelay()});
