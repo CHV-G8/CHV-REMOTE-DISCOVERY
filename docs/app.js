@@ -66,10 +66,10 @@ function videoProfile(quality,zoom,decodeMs=0){
  let width=high?2560:fast?1280:1920,height=high?1440:fast?720:1080;
  if(zoom>=1.45){width=Math.max(width,1920);height=Math.max(height,1080)}
  if(zoom>=2.15){width=Math.max(width,2560);height=Math.max(height,1440)}
- if(zoom>=3.25){width=Math.max(width,fast?2560:3840);height=Math.max(height,fast?1440:2160)}
+ if(zoom>=3.25){width=Math.max(width,fast?2560:high?5120:3840);height=Math.max(height,fast?1440:high?2880:2160)}
  const target=high?24:fast?36:30;
  const fps=decodeMs>0?Math.max(12,Math.min(target,Math.floor(850/Math.max(1,decodeMs)))):target;
- return {width,height,fps,jpeg_quality:high?92:fast?76:86,subsampling:high?0:fast?2:zoom>=1.45?0:1};
+ return {width,height,fps,jpeg_quality:high?(zoom>=2?96:94):fast?76:zoom>=2?92:88,subsampling:high?0:fast?2:zoom>=1.45?0:1};
 }
 function adaptiveDimensions(){const p=videoProfile(settings.quality,state.zoom,state.decodeMs);return [p.width,p.height]}
 function sendAdaptiveStreamProfile(reason='view'){
@@ -482,7 +482,13 @@ function renderFrame(u){
       lastDisplayed=u;
       if(!state.cadPending)beforeChange=null;
       recoveryDelay=VIDEO_TIMEOUT;nextRecovery=now+recoveryDelay;
-      state.remoteW=be32(u,1);state.remoteH=be32(u,5);
+      const w=be32(u,1),h=be32(u,5);
+      const sizeChanged=w!==state.remoteW||h!==state.remoteH;
+      state.remoteW=w;state.remoteH=h;
+      if(sizeChanged){clampPan();layoutRemoteImage()}
+      // Report decoded pixels, not the requested stream profile.
+      const detail='Imagem recebida: '+img.naturalWidth+' × '+img.naturalHeight+' pixels';
+      $('#fpsMetric').title=detail;$('#zoomBadge').title=detail;
       if(dt){
         const fps=1000/dt,mbps=u.length*8/(1000*dt);
         state.fps=state.fps?state.fps*.82+fps*.18:fps;
@@ -506,11 +512,20 @@ function renderFrame(u){
   if(old)URL.revokeObjectURL(old);
 }
 
+// Use the same geometry for painting and remote input, independent of CSS raster scaling.
+function remoteImageGeometry(f,zoom,panX,panY){
+  const width=f.width*zoom,height=f.height*zoom;
+  return {left:(f.wrapW-width)/2+panX,top:(f.wrapH-height)/2+panY,width,height};
+}
 function imageBox(){
-  const img=$('#remoteScreen'),r=img.getBoundingClientRect();
-  const iw=state.remoteW||Math.max(1,r.width),ih=state.remoteH||Math.max(1,r.height);
-  const scale=Math.min(r.width/iw,r.height/ih),dw=iw*scale,dh=ih*scale;
-  return {left:r.left+(r.width-dw)/2,top:r.top+(r.height-dh)/2,width:dw,height:dh};
+  const r=$('#screenWrap').getBoundingClientRect(),g=remoteImageGeometry(fitImageBase(),state.zoom,state.panX,state.panY);
+  return {left:r.left+g.left,top:r.top+g.top,width:g.width,height:g.height};
+}
+function layoutRemoteImage(){
+  const img=$('#remoteScreen'),g=remoteImageGeometry(fitImageBase(),state.zoom,state.panX,state.panY);
+  // Give the decoded JPEG its final CSS dimensions. Avoid upscaling a small
+  // composited layer (especially WebKit's translateZ + scale combination).
+  for(const [k,v] of Object.entries(g)){const value=v+'px';if(img.style[k]!==value)img.style[k]=value}
 }
 function normalizedPoint(x,y){
   const b=imageBox();
@@ -1154,8 +1169,7 @@ function handlePinch(){
 }
 function applyTransform(){
   clampPan();
-  const vp=$('#screenViewport');
-  vp.style.transform=`translate(${state.panX}px,${state.panY}px) scale(${state.zoom})`;
+  layoutRemoteImage();
   const zb=$('#zoomBadge');zb.textContent=Math.round(state.zoom*100)+'%';zb.classList.toggle('hidden',state.zoom===1);
   requestAnimationFrame(updateCursorVisual);
 }
@@ -1171,7 +1185,11 @@ function wheel(e){
 
 function requestSharpFrame(){
   clearTimeout(state.sharpTimer);
-  state.sharpTimer=setTimeout(()=>sendAdaptiveStreamProfile(state.zoom>1?'zoom':'interaction'),120);
+  state.sharpTimer=setTimeout(()=>{
+    if(!state.connected)return;
+    sendAdaptiveStreamProfile(state.zoom>1?'zoom':'interaction');
+    wsSend({type:'request_frame',reason:'sharp_view'});
+  },120);
 }
 
 function openNativeKeyboard(mode='text',automatic=false){

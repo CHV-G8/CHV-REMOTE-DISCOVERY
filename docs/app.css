@@ -79,8 +79,8 @@ main{padding:0 16px 92px;max-width:760px;margin:auto}
 .round{background:#1a2b3c;width:40px;height:40px;border-radius:50%;font-size:28px}
 .danger-small{background:#7d2530;border-radius:10px;padding:9px 10px;font-size:11px}
 .screen-wrap{height:calc(100% - 58px - 72px);position:relative;overflow:hidden;touch-action:none;background:#020304}
-.screen-viewport{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;transform-origin:center center;will-change:transform}
-.screen-viewport img{max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none;pointer-events:none}
+.screen-viewport{position:absolute;inset:0;overflow:visible}
+.screen-viewport img{position:absolute;left:0;top:0;max-width:none;max-height:none;width:100%;height:100%;object-fit:fill;user-select:none;-webkit-user-drag:none;pointer-events:none}
 .screen-viewport img:not([src]){display:none}
 #screenPlaceholder{position:absolute;inset:0;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;color:#8da0b2;font-size:13px;pointer-events:none}
 .spinner{width:28px;height:28px;border:3px solid #263646;border-top-color:#2e8cff;border-radius:50%;animation:spin 1s linear infinite}
@@ -106,7 +106,7 @@ main{padding:0 16px 92px;max-width:760px;margin:auto}
 /* CHV Remote Web 2.2 - mobile session controls */
 .session-view{height:100dvh;min-height:100dvh;overflow:hidden}
 .screen-wrap{height:calc(100dvh - 58px);width:100%;touch-action:none}
-.screen-viewport img{image-rendering:auto;transform:translateZ(0);backface-visibility:hidden}
+.screen-viewport img{image-rendering:auto;transform:none}
 .remote-cursor{width:30px;height:40px;font-size:0;transform:translate(-3px,-3px);filter:drop-shadow(0 1px 1px rgba(0,0,0,.85));}
 .remote-cursor svg{display:block;width:100%;height:100%;overflow:visible}
 .remote-cursor path{fill:#fff;stroke:#111;stroke-width:2.2;stroke-linejoin:round}
@@ -170,7 +170,7 @@ body.session-immersive{padding:0!important;overflow:hidden;background:#000}
 .screen-wrap,.screen-wrap *{overscroll-behavior:none;-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important}
 .screen-viewport,.screen-viewport img{touch-action:none!important;-webkit-user-drag:none!important;user-drag:none!important}
 .metrics,.metrics span,.zoom-badge,.control-badge,.session-bar,.session-bar *{user-select:none!important;-webkit-user-select:none!important;-webkit-touch-callout:none!important}
-.screen-viewport img{image-rendering:auto!important;filter:none;will-change:transform}
+.screen-viewport img{image-rendering:auto!important;filter:none;will-change:auto;transform:none!important}
 .edge-handle{left:max(0px,env(safe-area-inset-left));bottom:28%}
 .edge-menu{left:calc(env(safe-area-inset-left) + 10px);top:50%;bottom:auto;transform:translateY(-50%);gap:clamp(5px,1.15vh,10px);max-height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 18px)}
 .edge-submenu{left:calc(env(safe-area-inset-left) + 78px);top:50%;bottom:auto;transform:translateY(-50%);gap:8px}
