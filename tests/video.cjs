@@ -103,7 +103,10 @@ async function connect(){
   assert(Math.abs(d4.y*f.height*4)<=25.500001);
   run('state.zoom=4;state.panX=state.panY=0;{const f=fitImageBase(),margin=Math.max(38,Math.min(82,f.wrapW*.15));state.cursor={x:.5+(f.wrapW/2-margin-5)/(f.width*4),y:.5}}applyTransform()');
   const panBefore=state.panX,cursorBefore=state.cursor.x;
-  // R25: monotonic size and unchanged hotspot for all cursor types.
+  // Reference silhouettes, monotonic size and unchanged hotspot.
+  assert.equal(run("cursorMetrics('arrow',1).size"),30);
+  assert.equal(run("cursorMetrics('arrow',4).size"),20.3);
+  assert(html.includes(run("cursorMarkup('arrow')")));
   const cursor=$('#mouseCursor');
   for(const shape of ['arrow','ibeam','hand','size_we','size_ns','size_nwse','size_nesw','cross','size_all','wait','appstarting']){
     let last=Infinity;
@@ -122,9 +125,9 @@ async function connect(){
   send({type:'cursor_state',shape:'arrow'});
   assert.equal(run("normalizeCursorShape('nwse-resize')"),'size_nwse');
   assert.equal(run("normalizeCursorShape('unknown')"),'arrow');
-  assert(run("cursorMarkup('arrow')").includes('L19.2 18.7'));
-  assert(run("cursorMarkup('hand')").includes('M13.5 9.2V16.2'));
-  assert(run("cursorMarkup('ibeam')").includes('M11 4.5H21'));
+  assert(run("cursorMarkup('arrow')").includes('L20.2 18.4'));
+  assert(run("cursorMarkup('hand')").includes('M14.3 5.5V13.9'));
+  assert(run("cursorMarkup('ibeam')").includes('M10.6 3.2Q12.3 4'));
   console.log('OK: cursores Windows, escala progressiva e ponto de clique');
   const box=run('imageBox()');assert.equal(parseFloat(img.style.width),box.width);
   assert.equal(parseFloat(img.style.height),box.height);
