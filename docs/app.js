@@ -941,20 +941,20 @@ function applyPointerMode(mode){
   $('#sessionMouseBtn')?.classList.toggle('active',mouse);$('#sessionTouchBtn')?.classList.toggle('active',!mouse);
   updateCursorVisual();
 }
-function cursorMarkup(shape){
-  if(shape==='ibeam')return '<svg viewBox="0 0 32 42"><path d="M10 3h12M16 3v36M10 39h12" fill="none" stroke="white" stroke-width="3"/><path d="M9 2h14M16 2v38M9 40h14" fill="none" stroke="#111" stroke-width="6" opacity=".82"/></svg>';
-  if(shape==='hand')return '<svg viewBox="0 0 42 48"><path d="M12 22V8c0-5 7-5 7 0v10-7c0-5 7-5 7 0v8-5c0-5 7-5 7 0v8-3c0-5 7-5 7 0v11c0 9-6 15-15 15h-5c-6 0-9-3-12-8L3 29c-2-4 4-8 7-4z" fill="white" stroke="#111" stroke-width="2.4" stroke-linejoin="round"/></svg>';
-  if(shape==='wait'||shape==='appstarting')return '<svg viewBox="0 0 36 44"><path d="M9 3h18v5c0 5-3 9-7 12 4 3 7 7 7 12v8H9v-8c0-5 3-9 7-12-4-3-7-7-7-12z" fill="white" stroke="#111" stroke-width="2.5"/><path d="M12 8h12c0 4-3 7-6 9-3-2-6-5-6-9zm1 27h10c-1-4-3-7-5-9-2 2-4 5-5 9z" fill="#5aa9ff"/></svg>';
-  if(shape==='cross')return '<svg viewBox="0 0 36 36"><path d="M18 2v32M2 18h32" stroke="white" stroke-width="2.5"/><path d="M18 2v32M2 18h32" stroke="#111" stroke-width="5" opacity=".75"/></svg>';
-  if(shape==='size_we')return '<svg viewBox="0 0 44 32"><path d="M3 16h38M3 16l8-7M3 16l8 7M41 16l-8-7M41 16l-8 7" fill="none" stroke="white" stroke-width="3"/><path d="M3 16h38" stroke="#111" stroke-width="6" opacity=".75"/></svg>';
-  if(shape==='size_ns')return '<svg viewBox="0 0 32 44"><path d="M16 3v38M16 3l-7 8M16 3l7 8M16 41l-7-8M16 41l7-8" fill="none" stroke="white" stroke-width="3"/><path d="M16 3v38" stroke="#111" stroke-width="6" opacity=".75"/></svg>';
-  if(shape==='size_all')return '<svg viewBox="0 0 44 44"><path d="M22 3v38M3 22h38M22 3l-6 7M22 3l6 7M22 41l-6-7M22 41l6-7M3 22l7-6M3 22l7 6M41 22l-7-6M41 22l-7 6" fill="none" stroke="white" stroke-width="2.6"/></svg>';
-  return '<svg viewBox="0 0 32 42"><path d="M3 2 L3 32 L11 24 L17 39 L23 36 L17 22 L29 22 Z" fill="white" stroke="#111" stroke-width="2.2" stroke-linejoin="round"/></svg>';
+// Windows-style vector cursors; hotspots are in the same 32px coordinate space.
+const CURSOR_ART={"arrow":{"hot":[2,1.5],"body":"<path d=\"M2 1.5V25L8.8 18.7L13.5 29L17.8 27L13.1 17.1H23.5Z\" fill=\"#fff\" stroke=\"#171717\" stroke-width=\"1.25\" stroke-linejoin=\"round\"/>"},"ibeam":{"hot":[16,16],"body":"<path d=\"M10 3H22M16 3V29M10 29H22\" fill=\"none\" stroke=\"#fff\" stroke-width=\"3.3\" stroke-linecap=\"round\"/><path d=\"M10 3H22M16 3V29M10 29H22\" fill=\"none\" stroke=\"#171717\" stroke-width=\"1.45\" stroke-linecap=\"round\"/>"},"hand":{"hot":[11,2],"body":"<path d=\"M11 2C9.5 2 9 3.2 9 4.6V17L5.5 13.9C3.1 12.4 1.5 14.7 3.1 17L9.2 25.3C11.5 28.5 14 30 18.5 30C24.5 30 28 26 28 20.5V13.7C28 10.9 24 10.8 24 13.7V11.1C24 8.2 20 8.3 20 11.1V9.5C20 6.7 15.8 6.7 15.8 9.5V4.6C15.8 2.8 13 1.2 11 2Z\" fill=\"#fff\" stroke=\"#171717\" stroke-width=\"1.25\" stroke-linejoin=\"round\"/>"},"size_we":{"hot":[16,16],"body":"<path d=\"M2 16L10 8V13H22V8L30 16L22 24V19H10V24Z\" fill=\"#fff\" stroke=\"#171717\" stroke-width=\"1.25\" stroke-linejoin=\"round\"/>"},"size_ns":{"hot":[16,16],"body":"<path d=\"M2 16L10 8V13H22V8L30 16L22 24V19H10V24Z\" transform=\"rotate(90 16 16)\" fill=\"#fff\" stroke=\"#171717\" stroke-width=\"1.25\" stroke-linejoin=\"round\"/>"},"size_nwse":{"hot":[16,16],"body":"<path d=\"M2 16L10 8V13H22V8L30 16L22 24V19H10V24Z\" transform=\"rotate(45 16 16)\" fill=\"#fff\" stroke=\"#171717\" stroke-width=\"1.25\" stroke-linejoin=\"round\"/>"},"size_nesw":{"hot":[16,16],"body":"<path d=\"M2 16L10 8V13H22V8L30 16L22 24V19H10V24Z\" transform=\"rotate(-45 16 16)\" fill=\"#fff\" stroke=\"#171717\" stroke-width=\"1.25\" stroke-linejoin=\"round\"/>"},"size_all":{"hot":[16,16],"body":"<path d=\"M16 1L23 8H19V13H24V9L31 16L24 23V19H19V24H23L16 31L9 24H13V19H8V23L1 16L8 9V13H13V8H9Z\" fill=\"#fff\" stroke=\"#171717\" stroke-width=\"1.15\" stroke-linejoin=\"round\"/>"},"cross":{"hot":[16,16],"body":"<path d=\"M16 2V30M2 16H30\" stroke=\"#fff\" stroke-width=\"3\" fill=\"none\"/><path d=\"M16 2V30M2 16H30\" stroke=\"#171717\" stroke-width=\"1.4\" fill=\"none\"/>"},"wait":{"hot":[16,16],"body":"<circle cx=\"16\" cy=\"16\" r=\"11\" fill=\"none\" stroke=\"#fff\" stroke-width=\"5\"/><circle cx=\"16\" cy=\"16\" r=\"11\" fill=\"none\" stroke=\"#b2deff\" stroke-width=\"3.2\"/><path d=\"M16 5A11 11 0 0 1 27 16\" fill=\"none\" stroke=\"#087bd0\" stroke-width=\"3.2\" stroke-linecap=\"round\"/>"},"appstarting":{"hot":[2,1.5],"body":"<path d=\"M2 1.5V25L8.8 18.7L13.5 29L17.8 27L13.1 17.1H23.5Z\" fill=\"#fff\" stroke=\"#171717\" stroke-width=\"1.25\" stroke-linejoin=\"round\"/><circle cx=\"24\" cy=\"24\" r=\"6\" fill=\"#fff\" stroke=\"#a7d8fa\" stroke-width=\"2.6\"/><path d=\"M24 18A6 6 0 0 1 30 24\" fill=\"none\" stroke=\"#087bd0\" stroke-width=\"2.6\" stroke-linecap=\"round\"/>"}};
+function cursorArt(shape){return Object.prototype.hasOwnProperty.call(CURSOR_ART,shape)?CURSOR_ART[shape]:CURSOR_ART.arrow}
+function cursorMarkup(shape){return '<svg viewBox="0 0 32 32" aria-hidden="true">'+cursorArt(shape).body+'</svg>'}
+function cursorMetrics(shape,zoom){
+  const z=Math.max(1,Math.min(4,Number(zoom)||1)),size=Math.round(32/(1+.20*(z-1))*10)/10;
+  const hot=cursorArt(shape).hot;
+  return {size,hotX:hot[0]*size/32,hotY:hot[1]*size/32};
 }
 function normalizeCursorShape(value){
   const raw=String(value||'arrow').toLowerCase().replace(/[\s-]+/g,'_');
-  const aliases={default:'arrow',normal:'arrow',pointer:'hand',link:'hand',hand2:'hand',text:'ibeam',i_beam:'ibeam',beam:'ibeam',busy:'wait',loading:'wait',progress:'appstarting',working:'appstarting',crosshair:'cross',sizewe:'size_we',ew_resize:'size_we',sizens:'size_ns',ns_resize:'size_ns',sizeall:'size_all',move:'size_all'};
-  return aliases[raw]||raw;
+  const aliases={default:'arrow',normal:'arrow',pointer:'hand',link:'hand',hand2:'hand',text:'ibeam',i_beam:'ibeam',beam:'ibeam',busy:'wait',loading:'wait',progress:'appstarting',working:'appstarting',crosshair:'cross',sizewe:'size_we',ew_resize:'size_we',sizens:'size_ns',ns_resize:'size_ns',sizeall:'size_all',move:'size_all',sizenwse:'size_nwse',nwse_resize:'size_nwse',sizenesw:'size_nesw',nesw_resize:'size_nesw'};
+  const shape=Object.prototype.hasOwnProperty.call(aliases,raw)?aliases[raw]:raw;
+  return Object.prototype.hasOwnProperty.call(CURSOR_ART,shape)?shape:'arrow';
 }
 function resetRemoteInputStateForDesktopTransition(){
   discardMouseMove();
@@ -982,7 +982,7 @@ function applyCursorState(o){
   state.secureDesktop=nextSecure;state.portableBlocked=nextPortable;
   state.cursorShape=shape;state.cursorEditable=!nextPortable&&!!(o?.editable||shape==='ibeam');state.cursorNumeric=!!o?.numeric;
   if(nextPortable){state.cursorShape='arrow';state.cursorEditable=false}
-  const c=$('#mouseCursor');c.dataset.shape=state.cursorShape;c.innerHTML=cursorMarkup(state.cursorShape);updateCursorVisual();
+  const c=$('#mouseCursor');if(c.dataset.shape!==state.cursorShape){c.dataset.shape=state.cursorShape;c.innerHTML=cursorMarkup(state.cursorShape)}updateCursorVisual();
   if(changed&&state.connected)waitForVideo(nextSecure?'Tela de segurança do Windows • Aguardando imagem…':'Retomando a imagem…');
   if(changed&&nextSecure&&!nextPortable)scheduleSecureCursorProbe();
 }
@@ -994,7 +994,10 @@ function probeCursorState(force=false){
 function updateCursorVisual(){
   if(settings.pointerMode!=='mouse')return;
   const g=remoteImageGeometry(fitImageBase(),state.zoom,state.panX,state.panY),c=$('#mouseCursor');
-  const left=(g.left+state.cursor.x*g.width)+'px',top=(g.top+state.cursor.y*g.height)+'px';
+  const m=cursorMetrics(state.cursorShape,state.zoom);
+  const left=(g.left+state.cursor.x*g.width-m.hotX)+'px',top=(g.top+state.cursor.y*g.height-m.hotY)+'px',size=m.size+'px';
+  if(c.style.width!==size)c.style.width=size;
+  if(c.style.height!==size)c.style.height=size;
   if(c.style.left!==left)c.style.left=left;
   if(c.style.top!==top)c.style.top=top;
 }

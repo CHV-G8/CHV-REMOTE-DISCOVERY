@@ -13,7 +13,7 @@
   <link rel="manifest" href="manifest.webmanifest?v=11">
   <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png?v=11">
   <link rel="icon" type="image/png" href="icon-180.png?v=11">
-  <link rel="stylesheet" href="app.css?v=23">
+  <link rel="stylesheet" href="app.css?v=25">
 </head>
 <body>
   <div id="app">
@@ -70,7 +70,7 @@
             <select id="pointerMode"><option value="mouse">Mouse</option><option value="touch">Touch Screen</option></select>
           </div>
         </div>
-        <div class="card about"><strong>CHV Remote Web App</strong><p>Versão PWA 3.4.5 • conexão via CHV Relay • teclado e transferências móveis otimizados.</p></div>
+        <div class="card about"><strong>CHV Remote Web App</strong><p>Versão PWA 3.4.6 • conexão via CHV Relay • teclado e transferências móveis otimizados.</p></div>
       </section>
 
       <section id="sessionView" class="view session-view">
@@ -84,8 +84,8 @@
           <div id="screenViewport" class="screen-viewport">
             <img id="remoteScreen" draggable="false" alt="Tela remota">
           </div>
-          <div id="mouseCursor" class="remote-cursor" aria-hidden="true">
-            <svg viewBox="0 0 32 42" aria-hidden="true"><path d="M3 2 L3 32 L11 24 L17 39 L23 36 L17 22 L29 22 Z"/></svg>
+          <div id="mouseCursor" class="remote-cursor" data-shape="arrow" aria-hidden="true">
+            <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 1.5V25L8.8 18.7L13.5 29L17.8 27L13.1 17.1H23.5Z" fill="#fff" stroke="#171717" stroke-width="1.25" stroke-linejoin="round"/></svg>
           </div>
           <div id="screenPlaceholder" role="status" aria-live="polite" style="text-align:center;padding:0 24px;line-height:1.5"><div class="spinner"></div><span>Aguardando imagem do computador…</span></div>
           <div class="metrics"><span id="fpsMetric">0 FPS</span><span id="mbpsMetric">0 Mbps</span></div>
@@ -203,6 +203,6 @@
     </div>
     <div id="toast" class="toast hidden"></div>
   </div>
-  <script src="app.js?v=24"></script>
+  <script src="app.js?v=25"></script>
 </body>
 </html>

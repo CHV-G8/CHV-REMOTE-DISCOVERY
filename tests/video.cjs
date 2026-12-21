@@ -103,6 +103,26 @@ async function connect(){
   assert(Math.abs(d4.y*f.height*4)<=25.500001);
   run('state.zoom=4;state.panX=state.panY=0;{const f=fitImageBase(),margin=Math.max(38,Math.min(82,f.wrapW*.15));state.cursor={x:.5+(f.wrapW/2-margin-5)/(f.width*4),y:.5}}applyTransform()');
   const panBefore=state.panX,cursorBefore=state.cursor.x;
+  // R25: monotonic size and unchanged hotspot for all cursor types.
+  const cursor=$('#mouseCursor');
+  for(const shape of ['arrow','ibeam','hand','size_we','size_ns','size_nwse','size_nesw','cross','size_all','wait','appstarting']){
+    let last=Infinity;
+    for(const z of [1,1.5,2,3,4]){
+      const m=run('cursorMetrics('+JSON.stringify(shape)+','+z+')');
+      assert(m.size<last);last=m.size;
+      assert(m.hotX>=0&&m.hotX<=m.size&&m.hotY>=0&&m.hotY<=m.size);
+    }
+    send({type:'cursor_state',shape});
+    const m=run('cursorMetrics('+JSON.stringify(shape)+',state.zoom)');
+    const g=run('remoteImageGeometry(fitImageBase(),state.zoom,state.panX,state.panY)');
+    assert.equal(parseFloat(cursor.style.width),m.size);
+    assert(Math.abs(parseFloat(cursor.style.left)+m.hotX-g.left-state.cursor.x*g.width)<1e-7);
+    assert(Math.abs(parseFloat(cursor.style.top)+m.hotY-g.top-state.cursor.y*g.height)<1e-7);
+  }
+  send({type:'cursor_state',shape:'arrow'});
+  assert.equal(run("normalizeCursorShape('nwse-resize')"),'size_nwse');
+  assert.equal(run("normalizeCursorShape('unknown')"),'arrow');
+  console.log('OK: cursores Windows, escala progressiva e ponto de clique');
   const box=run('imageBox()');assert.equal(parseFloat(img.style.width),box.width);
   assert.equal(parseFloat(img.style.height),box.height);
   assert.equal(parseFloat(img.style.left),box.left);
