@@ -19,7 +19,7 @@ const state={
   cursorShape:'arrow',cursorEditable:false,cursorNumeric:false,cursorProbeAt:0,
   remotePath:'',remoteParent:'',remoteEntries:[],remoteSelected:new Set(),receivedReady:[],
   remotePermissions:{audio:true,microphone:true,files:null,clipboard:false,full_control:false},keyboardReframeTimers:[],keyboardTarget:null,
-  secureDesktop:false,portableBlocked:false,secureProbeTimers:[],filePicker:null,fileSelectionSocket:null,fileSelectionClipboard:false,filePickerSerial:0,fileReturnTimers:[],suppressRemoteKeyboard:false,fileSending:false,captureBlob:null,captureUrl:null,localExport:false,localExportTimer:null,cadPending:false,cadTimer:null,cadDenied:false
+  secureDesktop:false,portableBlocked:false,secureProbeTimers:[],filePicker:null,fileSelectionSocket:null,fileSelectionClipboard:false,clipboardRequest:0,filePickerSerial:0,fileReturnTimers:[],suppressRemoteKeyboard:false,fileSending:false,captureBlob:null,captureUrl:null,localExport:false,localExportTimer:null,cadPending:false,cadTimer:null,cadDenied:false
 };
 const settings=Object.assign({
   quality:'balanced',savePasswords:false,autoAudio:true,autoMic:true,pointerMode:'mouse'
@@ -275,7 +275,7 @@ async function connect(){
   }catch(e){failed(e.message||'Falha na conexão')}
 }
 function failed(msg){
-  state.connecting=false;
+  clearClipboardSheet();state.connecting=false;
   setStatus(msg);toast(msg);showView('homeView');state.connected=false;resetVideo();
   updateConnectButton();refreshPresence();
 }
@@ -395,7 +395,7 @@ function clearDecoder(){
   state.slowWindows=state.goodWindows=0;
 }
 function resetVideo(){
-  clickCount=keyCount=nextControlCheck=0;
+  clearClipboardSheet();clickCount=keyCount=nextControlCheck=0;
   stopAudioSources();state.audioPacketAt=state.audioRequestAt=0;state.decodeMs=0;state.profileKey='';state.profileAt=0;state.videoTier=0;
   clearTimeout(state.interactionBurstTimer);clearTimeout(state.sharpTimer);for(const t of state.postInputTimers)clearTimeout(t);state.postInputTimers=[];
   clearInterval(videoTimer);videoTimer=null;
@@ -1251,7 +1251,7 @@ function sendClipboardText(text,socket=state.ws){
   toast('Texto enviado para colar no computador remoto.');
   return true;
 }
-function clearClipboardSheet(){const field=$('#clipboardText');if(field)field.value=''}
+function clearClipboardSheet(){state.clipboardRequest++;const field=$('#clipboardText');if(field)field.value=''}
 function openClipboardSheet(){
   if(!clipboardAllowed())return toast('Área de transferência não liberada ou sessão indisponível.');
   clearClipboardSheet();openSheet('clipboardSheet');
@@ -1272,16 +1272,16 @@ function pasteLocalEvent(e){
 }
 async function readLocalClipboard(){
   if(!clipboardAllowed())return toast('Área de transferência não liberada ou sessão indisponível.');
-  const socket=state.ws;
+  const socket=state.ws,request=++state.clipboardRequest;
   // readText is invoked synchronously by the explicit button; Safari may ask permission.
   try{
     if(!navigator.clipboard?.readText)throw Error('unavailable');
     const value=await navigator.clipboard.readText();
-    if(socket!==state.ws||!clipboardAllowed()||$('#clipboardSheet').classList.contains('hidden'))return;
+    if(socket!==state.ws||request!==state.clipboardRequest||!clipboardAllowed()||$('#clipboardSheet').classList.contains('hidden'))return;
     if(!value){toast('Sem texto disponível. Para arquivos, use Selecionar arquivos.');return}
     $('#clipboardText').value=value;
     if(sendClipboardText(value,socket)){clearClipboardSheet();restoreAfterFiles()}
-  }catch{if(socket===state.ws&&clipboardAllowed())toast('Toque no campo, use Colar e depois Enviar texto.')}
+  }catch{if(socket===state.ws&&request===state.clipboardRequest&&clipboardAllowed())toast('Toque no campo, use Colar e depois Enviar texto.')}
 }
 function nativeBeforeInput(e){
   if(state.keyboardComposing)return;

@@ -15,7 +15,7 @@ const $=s=>{
   return els[s]??=element()
 };
 const doc={body:element(),documentElement:element(),createElement:element,addEventListener:noop,querySelector:$,querySelectorAll:()=>[],visibilityState:'visible'};
-const context=vm.createContext({document:doc,window:{addEventListener:noop,innerHeight:720},navigator:{},performance:{now:()=>now},Blob,
+const context=vm.createContext({document:doc,window:{addEventListener:noop,innerHeight:720},navigator:{},TextEncoder,performance:{now:()=>now},Blob,
   URL:{createObjectURL:()=>{let url='blob:'+(++serial);refs.add(url);return url},revokeObjectURL:v=>refs.delete(v)},
   localStorage:{getItem:()=>null,setItem:noop},setTimeout:()=>++serial,clearTimeout:noop,
   setInterval:(fn,ms)=>{intervals.set(++serial,{fn,ms});return serial},clearInterval:id=>intervals.delete(id),
@@ -50,6 +50,17 @@ async function connect(){
   assert.equal(run("sendClipboardText('Olá, ação!')"),true);
   assert.deepEqual(events.find(e=>e.type==='clipboard_text_push'),{type:'clipboard_text_push',text:'Olá, ação!'});
   assert.equal(run("sendClipboardText('stale',{})"),false);
+  const sent=[],oldSend=ws.send.bind(ws);
+  ws.send=v=>{if(typeof v==='string'){oldSend(v);sent.push(JSON.parse(v))}else sent.push(v)};
+  context.testFiles=[{name:'um.txt',size:0},{name:'dois.txt',size:0}];
+  await run('sendFiles(testFiles,true)');
+  ws.send=oldSend;
+  const offers=sent.filter(x=>x.type==='file_offer');
+  assert.equal(offers.length,2);assert.equal(offers[0].clipboard,true);assert.equal(offers[1].clipboard,true);
+  assert.equal(offers[0].batch_id,offers[1].batch_id);
+  assert.equal(offers[0].batch_final,false);assert.equal(offers[1].batch_final,true);
+  assert.equal(sent.filter(x=>ArrayBuffer.isView(x)&&x[0]===68).length,2);
+  assert.equal(state.fileSending,false);
   send({type:'permission_state',privileged:true,audio:false,microphone:false,clipboard:false,files:false});
   assert.equal(run("sendClipboardText('blocked')"),false);
   events.length=0;
