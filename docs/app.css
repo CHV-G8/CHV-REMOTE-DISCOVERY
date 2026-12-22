@@ -237,3 +237,8 @@ body.session-active #sessionView #nativeKeyboardInput.native-paste-ready{positio
 
 /* Let the OS own gestures on the actual editable field, not the remote bitmap. */
 html.session-active:has(#nativeKeyboardInput.native-paste-ready),body.session-active:has(#nativeKeyboardInput.native-paste-ready){touch-action:auto!important;-webkit-touch-callout:default!important}
+
+/* One desktop context menu at the cursor; never displayed on touch devices. */
+.desktop-clipboard-menu{position:fixed;z-index:1200;min-width:210px;padding:5px;background:#172639;color:#f5f8ff;border:1px solid #405269;border-radius:8px;box-shadow:0 6px 24px #0008}
+.desktop-clipboard-menu button{display:flex;align-items:center;justify-content:space-between;gap:20px;width:100%;padding:9px 10px;text-align:left;border:0;border-radius:4px;background:transparent;color:inherit;font:inherit;font-size:14px;cursor:pointer}
+.desktop-clipboard-menu button:hover,.desktop-clipboard-menu button:focus-visible{background:#344965;outline:none}.desktop-clipboard-menu span{color:#b3c3d6;font-size:12px}
