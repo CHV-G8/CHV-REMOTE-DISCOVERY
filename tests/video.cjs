@@ -96,6 +96,24 @@ async function connect(){
   assert.equal(fileEvents.find(e=>e.type==='file_offer').clipboard,true);
   assert.equal(fileEvents.filter(x=>ArrayBuffer.isView(x)&&x[0]===68).length,1);
   $('#sessionView').classList.contains=()=>false;
+  {
+    $('#sessionView').classList.contains=name=>name==='active';
+    let reads=0;context.navigator.clipboard={readText:async()=>{reads++;return 'Texto copiado no celular'}};
+    const before=count('clipboard_text_push');
+    assert.equal(run("showPasteContext({x:.5,y:.5})"),true);
+    assert.equal(reads,0);
+    run('acceptContextPaste()');
+    await Promise.resolve();await Promise.resolve();
+    assert.equal(reads,1);assert.equal(count('clipboard_text_push'),before+1);
+    assert.equal(events.filter(e=>e.type==='clipboard_text_push').at(-1).text,'Texto copiado no celular');
+    run("showPasteContext({x:.5,y:.5});hidePasteContext();acceptContextPaste()");
+    assert.equal(reads,1);
+    const beforeRight=count('input');
+    run("showPasteContext({x:.5,y:.5});acceptContextRightClick()");
+    assert.equal(reads,1);assert.equal(count('input'),beforeRight+2);
+    $('#sessionView').classList.contains=()=>false;
+    console.log('OK: colar no ponto do toque, sem ler clipboard no clique direito');
+  }
   console.log('OK: colagem direta de texto e arquivo, sem botões adicionais');
   }
   send({type:'permission_state',privileged:true,audio:false,microphone:false,clipboard:false,files:false});

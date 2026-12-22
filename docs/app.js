@@ -19,7 +19,7 @@ const state={
   cursorShape:'arrow',cursorEditable:false,cursorNumeric:false,cursorProbeAt:0,
   remotePath:'',remoteParent:'',remoteEntries:[],remoteSelected:new Set(),receivedReady:[],
   remotePermissions:{audio:true,microphone:true,files:null,clipboard:false,full_control:false},keyboardReframeTimers:[],keyboardTarget:null,
-  secureDesktop:false,portableBlocked:false,secureProbeTimers:[],filePicker:null,fileSelectionSocket:null,fileSelectionClipboard:false,clipboardRequest:0,clipboardKeyTimer:null,filePickerSerial:0,fileReturnTimers:[],suppressRemoteKeyboard:false,fileSending:false,captureBlob:null,captureUrl:null,localExport:false,localExportTimer:null,cadPending:false,cadTimer:null,cadDenied:false
+  secureDesktop:false,portableBlocked:false,secureProbeTimers:[],filePicker:null,fileSelectionSocket:null,fileSelectionClipboard:false,clipboardRequest:0,clipboardKeyTimer:null,pasteContext:null,filePickerSerial:0,fileReturnTimers:[],suppressRemoteKeyboard:false,fileSending:false,captureBlob:null,captureUrl:null,localExport:false,localExportTimer:null,cadPending:false,cadTimer:null,cadDenied:false
 };
 const settings=Object.assign({
   quality:'balanced',savePasswords:false,autoAudio:true,autoMic:true,pointerMode:'mouse'
@@ -368,6 +368,7 @@ function repeatsPreviousScreen(u){
 }
 
 function pauseVideo(message){
+  hidePasteContext();cancelLocalPaste();
   if(!videoPaused){
     // Descartar movimentos, soltar botões já pressionados e cancelar gestos.
     state.pendingMouseMove=null;
@@ -395,7 +396,7 @@ function clearDecoder(){
   state.slowWindows=state.goodWindows=0;
 }
 function resetVideo(){
-  cancelLocalPaste();clickCount=keyCount=nextControlCheck=0;
+  hidePasteContext();cancelLocalPaste();clickCount=keyCount=nextControlCheck=0;
   stopAudioSources();state.audioPacketAt=state.audioRequestAt=0;state.decodeMs=0;state.profileKey='';state.profileAt=0;state.videoTier=0;
   clearTimeout(state.interactionBurstTimer);clearTimeout(state.sharpTimer);for(const t of state.postInputTimers)clearTimeout(t);state.postInputTimers=[];
   clearInterval(videoTimer);videoTimer=null;
@@ -1009,13 +1010,41 @@ function clearLongPress(){
   clearTimeout(state.longPressTimer);state.longPressTimer=null;
 }
 function clearMouseDragArm(){clearTimeout(state.mouseDragArmTimer);state.mouseDragArmTimer=null;state.mouseDragArmed=false}
+// The Windows right-click menu is part of the video, not a browser menu.
+ // A touch hold offers a local paste action without visiting settings.
+function hidePasteContext(){
+  state.pasteContext=null;$('#localPasteContext').classList.add('hidden');
+}
+function showPasteContext(target){
+  if(!directPasteReady())return false;
+  const menu=$('#localPasteContext'),r=$('#screenWrap').getBoundingClientRect(),g=remoteImageGeometry(fitImageBase(),state.zoom,state.panX,state.panY);
+  state.pasteContext={socket:state.ws,target:{x:target.x,y:target.y}};
+  const width=Math.min(220,Math.max(0,r.width-12));
+  menu.style.width=width+'px';
+  menu.style.left=Math.max(6,Math.min(r.width-width-6,g.left+target.x*g.width-width/2))+'px';
+  menu.style.top=Math.max(6,Math.min(r.height-102,g.top+target.y*g.height-100))+'px';
+  menu.classList.remove('hidden');
+  return true;
+}
+function acceptContextPaste(){
+  const context=state.pasteContext;hidePasteContext();
+  if(!context||context.socket!==state.ws||!directPasteReady())return;
+  // The click on this local menu is the explicit clipboard authorization.
+  // Do not read on ordinary pointer moves, taps, or remote right-clicks.
+  readLocalClipboard();
+}
+function acceptContextRightClick(){
+  const context=state.pasteContext;hidePasteContext();
+  if(context&&context.socket===state.ws&&ordinaryViewerReady())clickAt(context.target,'right');
+}
 function startLongPress(p){
   clearLongPress();state.longPressFired=false;
   state.longPressTimer=setTimeout(()=>{
     if(!state.connected||state.pointers.size!==1||state.pinchActive||state.dragging||state.doubleTapDrag||state.moved)return;
     state.longPressFired=true;clearMouseDragArm();
     const target=settings.pointerMode==='mouse'?state.cursor:p;
-    clickAt(target,'right');try{navigator.vibrate?.(18)}catch{};toast('Clique direito');
+    if(!showPasteContext(target)){clickAt(target,'right');toast('Clique direito')}
+    try{navigator.vibrate?.(18)}catch{};
   },620);
 }
 function releasePressedMouse(){
@@ -1035,7 +1064,7 @@ function cancelPointerSequence(){
   for(const id of [...ids,edgeId])if(id!=null)try{if(wrap.hasPointerCapture?.(id))wrap.releasePointerCapture(id)}catch{}
 }
 function leaveViewer(){
-  discardMouseMove();
+  hidePasteContext();cancelLocalPaste();discardMouseMove();
   if(document.activeElement===$('#screenWrap'))$('#screenWrap').blur();
   cancelPointerSequence();releaseModifiers();
 }
@@ -1074,7 +1103,8 @@ function followCursorPan(){
 }
 function pointerDown(e){
   if(!state.connected||!inputAllowed())return;
-  cancelLocalPaste();
+  if(e.target.closest?.('#localPasteContext'))return;
+  hidePasteContext();cancelLocalPaste();
   if(e.target.closest?.('button,.edge-menu,.edge-submenu'))return;
   if(state.filePicker)finishFilePicker(state.filePicker.id);
   state.suppressRemoteKeyboard=false;
@@ -1294,7 +1324,7 @@ async function readLocalClipboard(){
     if(!value||/^file:\/\//i.test(value)){toast('Sem texto disponível. Para arquivos, arraste ou use Arquivos.');return}
     sendClipboardText(value,socket);
   }catch{
-    if(active())toast('Permita a colagem no navegador ou use Colar no teclado do celular.');
+    if(active())toast('Autorize Colar quando o navegador solicitar. O texto do notebook não será usado.');
   }
 }
 function directPasteAction(){
@@ -1413,11 +1443,11 @@ async function saveCapture(){
 }
 function closeCapture(){clearCapture();restoreAfterFiles()}
 
-function openEdgeMenu(){cancelPointerSequence();state.menuOpen=true;$('#edgeMenu').classList.remove('hidden');$('#edgeHandle').classList.add('hidden')}
+function openEdgeMenu(){hidePasteContext();cancelPointerSequence();state.menuOpen=true;$('#edgeMenu').classList.remove('hidden');$('#edgeHandle').classList.add('hidden')}
 function closeEdgeMenu(){state.menuOpen=false;$('#edgeMenu')?.classList.add('hidden');$('#quickActionsMenu')?.classList.add('hidden');$('#edgeHandle')?.classList.remove('hidden')}
 function toggleEdgeMenu(){state.menuOpen?closeEdgeMenu():openEdgeMenu()}
 function closeAllSheets(){cancelLocalPaste();$$('.sheet').forEach(x=>x.classList.add('hidden'))}
-function openSheet(id){closeEdgeMenu();closeAllSheets();$('#'+id).classList.remove('hidden')}
+function openSheet(id){hidePasteContext();closeEdgeMenu();closeAllSheets();$('#'+id).classList.remove('hidden')}
 function releaseModifiers(){
   for(const key of state.modifiers){if(key==='altgr'){sendKey('alt',false);sendKey('ctrl',false)}else sendKey(key,false)}state.modifiers.clear();
   $$('[data-modifier]').forEach(b=>b.classList.remove('active'));
@@ -1627,6 +1657,8 @@ $('#quickConnectBtn').onclick=quickPasswordConnect;$('#quickPassword').addEventL
 
 // Menu lateral estilo CHV: toque na alça ou arraste da borda esquerda para dentro.
 $('#edgeHandle').onclick=e=>{e.stopPropagation();toggleEdgeMenu()};$('#menuCloseBtn').onclick=closeEdgeMenu;
+$('#localPasteBtn').onclick=acceptContextPaste;
+$('#localRightClickBtn').onclick=acceptContextRightClick;
 $('#sessionSettingsBtn').onclick=()=>openSheet('sessionSettingsSheet');
 $('#menuModeBtn').onclick=()=>applyPointerMode(settings.pointerMode==='mouse'?'touch':'mouse');
 $('#menuKeyboardBtn').onclick=()=>openSheet('keyboardSheet');

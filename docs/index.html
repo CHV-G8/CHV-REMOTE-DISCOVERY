@@ -13,7 +13,7 @@
   <link rel="manifest" href="manifest.webmanifest?v=11">
   <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png?v=11">
   <link rel="icon" type="image/png" href="icon-180.png?v=11">
-  <link rel="stylesheet" href="app.css?v=31">
+  <link rel="stylesheet" href="app.css?v=32">
 </head>
 <body>
   <div id="app">
@@ -70,7 +70,7 @@
             <select id="pointerMode"><option value="mouse">Mouse</option><option value="touch">Touch Screen</option></select>
           </div>
         </div>
-        <div class="card about"><strong>CHV Remote Web App</strong><p>Versão PWA 3.4.12 • conexão via CHV Relay • teclado e transferências móveis otimizados.</p></div>
+        <div class="card about"><strong>CHV Remote Web App</strong><p>Versão PWA 3.4.13 • conexão via CHV Relay • teclado e transferências móveis otimizados.</p></div>
       </section>
 
       <section id="sessionView" class="view session-view">
@@ -91,6 +91,10 @@
           <div class="metrics"><span id="fpsMetric">0 FPS</span><span id="mbpsMetric">0 Mbps</span></div>
           <div id="zoomBadge" class="zoom-badge hidden">100%</div>
           <div id="controlBadge" class="control-badge">Mouse</div>
+          <div id="localPasteContext" class="local-paste-context hidden" aria-label="Ações no ponto selecionado">
+            <button id="localPasteBtn" type="button">Colar</button>
+            <button id="localRightClickBtn" type="button">Clique direito</button>
+          </div>
 
           <button id="edgeHandle" class="edge-handle" aria-label="Abrir menu da sessão"><span></span></button>
           <div id="edgeMenu" class="edge-menu hidden" aria-label="Menu da sessão">
@@ -203,6 +207,6 @@
     </div>
     <div id="toast" class="toast hidden"></div>
   </div>
-  <script src="app.js?v=31"></script>
+  <script src="app.js?v=32"></script>
 </body>
 </html>
