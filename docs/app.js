@@ -1041,7 +1041,8 @@ function cancelPointerSequence(){
 }
 function leaveViewer(){
   cancelLocalPaste();discardMouseMove();
-  if(document.activeElement===$('#screenWrap'))$('#screenWrap').blur();
+  const focused=document.activeElement;
+  if(focused===$('#screenWrap')||focused===$('#nativeKeyboardInput'))focused.blur();
   cancelPointerSequence();releaseModifiers();syncNativePasteTarget();
 }
 function fitImageBase(){
@@ -1105,7 +1106,12 @@ function pointerDown(e){
     if(ordinaryViewerReady()){
       state.suppressRemoteKeyboard=true;
       clearTimeout(state.focusProbeTimer);state.keyboardProbeArmed=false;
-      wrap.focus({preventScroll:true});
+      // Desktop browsers reliably deliver their native paste event to an editable field.
+      // Keep mobile hardware mice on the existing viewer path to avoid a keyboard popup.
+      if(!touchClipboardDevice()){
+        const input=$('#nativeKeyboardInput');input.value='';input.setAttribute('inputmode','none');
+        try{input.focus({preventScroll:true})}catch{}
+      }else wrap.focus({preventScroll:true});
     }
     const p=normalizedPoint(e.clientX,e.clientY);state.cursor={...p};
     sendMouse('down',p,{button:e.button===2?'right':'left',buttons:e.button===2?2:1});state.dragging=true;updateCursorVisual();return;
@@ -1306,7 +1312,7 @@ function pasteLocalEvent(e){
   cancelLocalPaste();
   if(pasteData(e.clipboardData)){e.preventDefault();return}
   // A native editable field may receive its data in beforeinput/input instead.
-  if(e.target===native)return;
+  if(e.target===native&&touchClipboardDevice())return;
   e.preventDefault();readLocalClipboard();
 }
 async function readLocalClipboard(){
@@ -1354,6 +1360,9 @@ function schedulePasteFallback(e){
   },120);
 }
 function nativeKeyDown(e){
+  if(e.isTrusted&&!e.repeat&&!e.altKey&&!e.isComposing&&(e.ctrlKey||e.metaKey)&&String(e.key).toLowerCase()==='c'&&ordinaryViewerReady()){
+    e.preventDefault();chord('c');return;
+  }
   schedulePasteFallback(e);
   const map={Enter:'enter',Backspace:'backspace',Delete:'delete',Escape:'escape',Tab:'tab',ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down'};
   if(map[e.key]){e.preventDefault();tapKey(map[e.key])}
