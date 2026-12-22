@@ -1276,7 +1276,7 @@ function pasteData(data){
 }
 function pasteLocalEvent(e){
   const wrap=$('#screenWrap'),native=$('#nativeKeyboardInput');
-  if(!e.isTrusted||!(e.target===wrap||e.target===native)||!sessionActive())return;
+  if(!e.isTrusted||!sessionActive()||!(e.target===wrap||e.target===native||(e.target===document.body&&document.activeElement===wrap)))return;
   if(!directPasteReady()){e.preventDefault();cancelLocalPaste();toast('Colagem indisponível nesta sessão.');return}
   cancelLocalPaste();
   if(pasteData(e.clipboardData)){e.preventDefault();return}
@@ -1304,7 +1304,7 @@ function directPasteAction(){
 }
 function nativeBeforeInput(e){
   if(state.keyboardComposing)return;
-  if(e.inputType==='insertFromPaste'){
+  if(e.inputType==='insertFromPaste'||e.inputType==='insertFromPasteAsQuotation'){
     cancelLocalPaste();
     if(!e.isTrusted||!directPasteReady()){e.preventDefault();return}
     if(e.dataTransfer&&pasteData(e.dataTransfer)){e.preventDefault();return}
@@ -1316,7 +1316,7 @@ function nativeBeforeInput(e){
   else if(e.inputType==='deleteContentForward'){e.preventDefault();tapKey('delete')}
 }
 function nativePasteInput(e){
-  if(e.inputType!=='insertFromPaste')return;
+  if(e.inputType!=='insertFromPaste'&&e.inputType!=='insertFromPasteAsQuotation')return;
   const value=e.target.value;e.target.value='';
   if(e.isTrusted&&value&&directPasteReady()){cancelLocalPaste();sendClipboardText(value)}
 }
@@ -1636,8 +1636,6 @@ $('#menuFullscreenBtn').onclick=()=>{closeEdgeMenu();toggleFullscreen()};
 $('#menuDisconnectBtn').onclick=disconnect;
 $('#actionCadBtn').onclick=sendCtrlAltDel;$('#actionScreenshotBtn').onclick=captureRemoteScreen;
 $('#captureSaveBtn').onclick=saveCapture;$('#captureCloseBtn').onclick=closeCapture;
-$('#actionClipboardBtn').onclick=directPasteAction;
-$('#keyboardClipboardBtn').onclick=directPasteAction;
 $('#actionAudioBtn').onclick=()=>toggleSessionAudio(65,!state.audioEnabled);
 $('#actionMicBtn').onclick=()=>toggleSessionAudio(77,!state.micEnabled);
 document.addEventListener('pointerup',resumeSessionAudio,{capture:true,passive:true});

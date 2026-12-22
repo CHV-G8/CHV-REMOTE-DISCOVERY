@@ -132,7 +132,7 @@ main{padding:0 16px 92px;max-width:760px;margin:auto}
 .segmented{display:flex;background:#e1e7ed;padding:3px;border-radius:11px}.segmented button{border:0;background:transparent;padding:8px 12px;border-radius:8px}.segmented button.active{background:#fff;color:#1377ee;box-shadow:0 2px 6px rgba(0,0,0,.08)}
 .sheet-action{border:0;border-radius:12px;background:#fff;color:#0b1f33;padding:12px;font-weight:650}.danger-lite{color:#a82c35!important}
 .keyboard-card{max-width:920px}
-.keyboard-top-actions{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+.keyboard-top-actions{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:10px}.keyboard-top-actions #keyboardCadBtn{grid-column:1/-1}
 .special-keyboard{display:flex;flex-direction:column;gap:7px;background:#d4d9df;padding:9px;border-radius:15px}
 .key-row{display:grid;gap:6px}.function-row{grid-template-columns:repeat(7,1fr)}
 .key-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}

@@ -13,7 +13,7 @@
   <link rel="manifest" href="manifest.webmanifest?v=11">
   <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png?v=11">
   <link rel="icon" type="image/png" href="icon-180.png?v=11">
-  <link rel="stylesheet" href="app.css?v=30">
+  <link rel="stylesheet" href="app.css?v=31">
 </head>
 <body>
   <div id="app">
@@ -70,7 +70,7 @@
             <select id="pointerMode"><option value="mouse">Mouse</option><option value="touch">Touch Screen</option></select>
           </div>
         </div>
-        <div class="card about"><strong>CHV Remote Web App</strong><p>Versão PWA 3.4.11 • conexão via CHV Relay • teclado e transferências móveis otimizados.</p></div>
+        <div class="card about"><strong>CHV Remote Web App</strong><p>Versão PWA 3.4.12 • conexão via CHV Relay • teclado e transferências móveis otimizados.</p></div>
       </section>
 
       <section id="sessionView" class="view session-view">
@@ -107,7 +107,6 @@
           <div id="quickActionsMenu" class="edge-submenu hidden">
             <button id="actionCadBtn" class="edge-bubble">⌘<small>Ctrl Alt Del</small></button>
             <button id="actionScreenshotBtn" class="edge-bubble">◉<small>Captura</small></button>
-            <button id="actionClipboardBtn" class="edge-bubble" aria-label="Colar do dispositivo">▣<small>Colar</small></button>
             <button id="actionAudioBtn" class="edge-bubble">♫<small>Áudio</small></button>
             <button id="actionMicBtn" class="edge-bubble">●<small>Microfone</small></button>
           </div>
@@ -148,7 +147,6 @@
         <div class="keyboard-top-actions">
           <button id="nativeKeyboardBtn" class="sheet-action">⌨ Teclado do celular</button>
           <button id="numericKeyboardBtn" class="sheet-action">123 Números</button>
-          <button id="keyboardClipboardBtn" class="sheet-action">Colar do dispositivo</button>
           <button id="keyboardCadBtn" class="sheet-action danger-lite">Ctrl + Alt + Del</button>
         </div>
         <div id="specialKeyboard" class="special-keyboard">
@@ -166,7 +164,7 @@
           <div class="modifier-row">
             <button id="ctrlKeyBtn" data-modifier="ctrl">Ctrl</button><button data-modifier="shift">Shift</button><button data-modifier="alt">Alt</button><button data-modifier="cmd">Win</button><button data-modifier="altgr">Alt Gr</button>
           </div>
-          <div id="ctrlShortcutMenu" class="ctrl-shortcuts hidden"><button data-chord="c">Copiar</button><button data-chord="v" title="Colar conteúdo do dispositivo">Colar</button><button data-chord="x">Recortar</button></div>
+          <div id="ctrlShortcutMenu" class="ctrl-shortcuts hidden"><button data-chord="c">Copiar</button><button data-chord="v" title="Ctrl+V">Colar</button><button data-chord="x">Recortar</button></div>
         </div>
       </div>
     </div>
@@ -205,6 +203,6 @@
     </div>
     <div id="toast" class="toast hidden"></div>
   </div>
-  <script src="app.js?v=30"></script>
+  <script src="app.js?v=31"></script>
 </body>
 </html>

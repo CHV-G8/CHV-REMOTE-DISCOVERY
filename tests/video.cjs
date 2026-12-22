@@ -62,7 +62,7 @@ async function connect(){
   assert.equal(sent.filter(x=>ArrayBuffer.isView(x)&&x[0]===68).length,2);
   assert.equal(state.fileSending,false);
   {
-  assert(!html.includes('id="clipboardSheet"'));
+  for(const id of ['clipboardSheet','keyboardClipboardBtn','actionClipboardBtn']){assert(!html.includes('id="'+id+'"'));assert(!app.includes("$('#"+id+"')"))}
   $('#sessionView').classList.contains=name=>name==='active';
   let prevented=0;
   context.pasteEvent={isTrusted:true,target:$('#screenWrap'),preventDefault:()=>prevented++,clipboardData:{files:[],items:[],types:['text/plain'],getData:t=>t==='text/plain'?'Texto direto ç':''}};
@@ -83,7 +83,20 @@ async function connect(){
   const pendingPaste=run('readLocalClipboard()');run('cancelLocalPaste()');context.finishClipboard('Não enviar');await pendingPaste;
   assert.equal(count('clipboard_text_push'),before+4);
   $('#sessionView').classList.contains=()=>false;
-  console.log('OK: colagem direta, iOS, leitura explícita e cancelamento sem painel');
+  // Direct paste of real File objects must not depend on any custom button.
+  $('#sessionView').classList.contains=name=>name==='active';
+  const fileEvents=[],saveSend=ws.send.bind(ws);
+  ws.send=v=>{if(typeof v==='string'){saveSend(v);fileEvents.push(JSON.parse(v))}else fileEvents.push(v)};
+  context.filePaste={isTrusted:true,target:$('#screenWrap'),preventDefault:noop,clipboardData:{files:[{name:'teste.txt',size:0}],items:[],types:['Files'],getData:()=>''}};
+  run('pasteLocalEvent(filePaste)');
+  for(let step=0;step<20&&state.fileSending;step++)await Promise.resolve();
+  ws.send=saveSend;
+  assert.equal(state.fileSending,false);
+  assert.equal(fileEvents.filter(e=>e.type==='file_offer').length,1);
+  assert.equal(fileEvents.find(e=>e.type==='file_offer').clipboard,true);
+  assert.equal(fileEvents.filter(x=>ArrayBuffer.isView(x)&&x[0]===68).length,1);
+  $('#sessionView').classList.contains=()=>false;
+  console.log('OK: colagem direta de texto e arquivo, sem botões adicionais');
   }
   send({type:'permission_state',privileged:true,audio:false,microphone:false,clipboard:false,files:false});
   assert.equal(run("sendClipboardText('blocked')"),false);
