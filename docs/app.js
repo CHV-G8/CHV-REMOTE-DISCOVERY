@@ -8,7 +8,7 @@ const state={
   ws:null,connected:false,canAdmin:true,relay:null,relayOnline:false,healthBusy:false,healthPromise:null,relayCheckedAt:0,connecting:false,presenceBusy:false,
   onlineCodes:new Set(),presenceKnown:new Set(),incoming:new Map(),audioCtx:null,audioNext:{65:0,77:0},audioSources:new Map(),audioEnabled:false,micEnabled:false,audioRequestAt:0,audioPacketAt:0,
   remoteW:0,remoteH:0,frameAt:0,fps:0,mbps:0,
-  pointers:new Map(),gesture:null,pinchActive:false,pressedMouse:new Map(),dragging:false,moved:false,
+  pointers:new Map(),gesture:null,pinchActive:false,pressedMouse:new Map(),contextHoldTimer:null,dragging:false,moved:false,
   cursor:{x:.5,y:.5},lastPointer:null,zoom:1,panX:0,panY:0,
   keyboardComposing:false,edgeGesture:null,menuOpen:false,quickPasswordTarget:null,panGesture:null,
   modifiers:new Set(),ctrlHoldTimer:null,ctrlLong:false,fullscreenFallback:false,sharpTimer:null,lastFocusProbeAt:0,
@@ -1029,10 +1029,32 @@ function armNativePaste(anchor){
   const socket=state.ws;
   state.nativePasteTimer=setTimeout(()=>{if(state.ws===socket)disarmNativePaste()},15000);
 }
+function clearContextHold(){
+  clearTimeout(state.contextHoldTimer);state.contextHoldTimer=null;
+}
 function singleFingerContext(e,ptr,elapsed){
-  return e.isTrusted&&(e.pointerType==='touch'||e.pointerType==='pen')&&!ptr.physical&&
-    !state.moved&&!state.dragging&&!state.doubleTapDrag&&
-    Math.hypot(e.clientX-ptr.startX,e.clientY-ptr.startY)<=8&&elapsed>=CONTEXT_HOLD_MS;
+  return e.isTrusted&&(e.pointerType==='touch'||e.pointerType==='pen')&&!ptr.physical&&!ptr.contextOpened&&
+    !state.pinchActive&&!state.moved&&!state.dragging&&!state.doubleTapDrag&&
+    Math.hypot(ptr.x-ptr.startX,ptr.y-ptr.startY)<=8&&elapsed>=CONTEXT_HOLD_MS;
+}
+function openSingleFingerContext(e,ptr,elapsed){
+  if(!singleFingerContext(e,ptr,elapsed)||!ordinaryViewerReady())return false;
+  const point=state.remoteSelection||(settings.pointerMode==='mouse'?{...state.cursor}:ptr.remoteStart);
+  clearContextHold();clearMouseDragArm();
+  state.lastTapAt=0;state.lastTapPos=null;
+  ptr.contextOpened=true;
+  if(!openDesktopClipboardMenu(e,point,{x:ptr.x,y:ptr.y})){ptr.contextOpened=false;return false}
+  return true;
+}
+function scheduleContextHold(e,ptr){
+  clearContextHold();
+  if(!e.isTrusted||ptr.physical||!(e.pointerType==='touch'||e.pointerType==='pen'))return;
+  const socket=state.ws;
+  state.contextHoldTimer=setTimeout(()=>{
+    state.contextHoldTimer=null;
+    if(socket!==state.ws||state.pointers.size!==1||state.pointers.get(e.pointerId)!==ptr)return;
+    openSingleFingerContext(e,ptr,Math.max(CONTEXT_HOLD_MS,performance.now()-ptr.time));
+  },CONTEXT_HOLD_MS);
 }
 function suppressNativeForSelection(){
   state.suppressRemoteKeyboard=true;disarmNativePaste();
@@ -1061,7 +1083,7 @@ function releasePressedMouse(){
 }
 function resetGestureFlags(){
   releasePressedMouse();
-  state.moved=false;state.dragging=false;state.doubleTapDrag=false;state.lastPointer=null;state.panGesture=null;clearMouseDragArm();
+  state.moved=false;state.dragging=false;state.doubleTapDrag=false;state.lastPointer=null;state.panGesture=null;clearContextHold();clearMouseDragArm();
 }
 function cancelPointerSequence(){
   const ids=[...state.pointers.keys()],edgeId=state.edgeGesture?.id;
@@ -1206,6 +1228,7 @@ function pointerDown(e){
   const now=performance.now(),physical=e.pointerType==='mouse';
   state.pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,time:now,physical,button:e.button===2?'right':'left',textCandidate:state.cursorEditable||state.cursorShape==='ibeam',remoteStart:settings.pointerMode==='mouse'?{...state.cursor}:normalizedPoint(e.clientX,e.clientY)});
   if(state.pointers.size>=2){
+    // If another finger arrives after a menu is already open, do not turn the old gesture into a click.
     resetGestureFlags();state.lastTapAt=0;state.lastTapPos=null;state.pinchActive=true;
     if(state.pointers.size===2)state.gesture=pinchSnapshot();
     return;
@@ -1225,12 +1248,13 @@ function pointerDown(e){
     sendMouse('down',p,{button:e.button===2?'right':'left',buttons:e.button===2?2:1});state.dragging=true;updateCursorVisual();return;
   }
   state.lastPointer={x:e.clientX,y:e.clientY,time:now};
+  const ptr=state.pointers.get(e.pointerId);scheduleContextHold(e,ptr);
   if(settings.pointerMode==='mouse'){
     const lp=state.lastTapPos;
     const doubleTap=!!lp&&now-state.lastTapAt<=420&&Math.hypot(e.clientX-lp.x,e.clientY-lp.y)<=38;
     if(doubleTap){
-      state.doubleTapDrag=true;state.dragging=true;state.lastTapAt=0;state.lastTapPos=null;
-      sendMouse('down',state.cursor,{button:'left',buttons:1});
+      // A second tap held still must open the menu; only movement starts the drag.
+      ptr.doubleTapCandidate=true;state.lastTapAt=0;state.lastTapPos=null;
     }else{
       const pid=e.pointerId;
       state.mouseDragArmTimer=setTimeout(()=>{if(state.pointers.size===1&&state.pointers.has(pid)&&!state.moved&&!state.pinchActive)state.mouseDragArmed=true},190);
@@ -1247,13 +1271,14 @@ function pointerMove(e){
     sendMouse('move',state.cursor,{buttons:0});updateCursorVisual();
     return;
   }
-  e.preventDefault();const prev={x:ptr.x,y:ptr.y};ptr.x=e.clientX;ptr.y=e.clientY;
+  e.preventDefault();if(ptr.contextOpened)return;
+  const prev={x:ptr.x,y:ptr.y};ptr.x=e.clientX;ptr.y=e.clientY;
   if(state.pinchActive){
     if(state.pointers.size>=2)handlePinch();
     return;
   }
   const dx=e.clientX-prev.x,dy=e.clientY-prev.y;
-  if(Math.hypot(e.clientX-ptr.startX,e.clientY-ptr.startY)>6){state.moved=true;if(!state.mouseDragArmed)clearMouseDragArm()}
+  if(Math.hypot(e.clientX-ptr.startX,e.clientY-ptr.startY)>6){state.moved=true;clearContextHold();if(!state.mouseDragArmed)clearMouseDragArm()}
   if(ptr.physical){
     if((e.buttons& (ptr.button==='right'?2:1))===0){cancelPointerSequence();return}
     const point=normalizedPoint(e.clientX,e.clientY);state.cursor={...point};sendMouse('move',point,{button:ptr.button,buttons:e.buttons});updateCursorVisual();return;
@@ -1261,7 +1286,7 @@ function pointerMove(e){
   if(settings.pointerMode==='mouse'){
     if(!state.moved)return;
     const before={x:state.cursor.x,y:state.cursor.y};
-    if(state.mouseDragArmed&&!state.dragging){state.dragging=true;sendMouse('down',before,{button:'left',buttons:1});clearMouseDragArm()}
+    if((state.mouseDragArmed||ptr.doubleTapCandidate)&&!state.dragging){state.doubleTapDrag=!!ptr.doubleTapCandidate;state.dragging=true;sendMouse('down',before,{button:'left',buttons:1});clearMouseDragArm()}
     const delta=relativeCursorDelta(dx,dy,fitImageBase(),state.zoom);
     state.cursor.x=Math.max(0,Math.min(1,state.cursor.x+delta.x));
     state.cursor.y=Math.max(0,Math.min(1,state.cursor.y+delta.y));
@@ -1276,20 +1301,17 @@ function pointerMove(e){
 function pointerUp(e){
   if(state.edgeGesture&&state.edgeGesture.id===e.pointerId){state.edgeGesture=null;return}
   const ptr=state.pointers.get(e.pointerId);if(!ptr)return;
-  e.preventDefault();clearMouseDragArm();
+  e.preventDefault();clearContextHold();clearMouseDragArm();
   state.pointers.delete(e.pointerId);
+  if(ptr.contextOpened){resetGestureFlags();return}
   if(state.pinchActive){
     if(state.pointers.size===0){
       state.pinchActive=false;state.gesture=null;resetGestureFlags();
     }else if(state.pointers.size===2)state.gesture=pinchSnapshot();
     return;
   }
-  if(singleFingerContext(e,ptr,performance.now()-ptr.time)){
-    const point=state.remoteSelection||(settings.pointerMode==='mouse'?{...state.cursor}:ptr.remoteStart);
-    resetGestureFlags();state.lastTapAt=0;state.lastTapPos=null;
-    openDesktopClipboardMenu(e,point,{x:e.clientX,y:e.clientY});
-    return;
-  }
+  ptr.x=e.clientX;ptr.y=e.clientY;
+  if(openSingleFingerContext(e,ptr,performance.now()-ptr.time)){resetGestureFlags();return}
   if(ptr.physical){
     const point=normalizedPoint(e.clientX,e.clientY);state.cursor={...point};sendMouse('move',point,{button:ptr.button,buttons:ptr.button==='right'?2:1});sendMouse('up',point,{button:ptr.button,buttons:0});postInputRefresh('mouse_release');if(!state.moved&&ptr.button==='left'&&!state.suppressRemoteKeyboard)probeTextFocus(point);resetGestureFlags();return;
   }
@@ -1954,7 +1976,7 @@ window.addEventListener('blur',()=>{
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')leaveViewer();else {resumeSessionAudio();checkVideo();scheduleFilePickerReturn()}});
 window.addEventListener('pagehide',e=>{cancelPointerSequence();releaseModifiers();if(e.persisted||state.filePicker||state.localExport)return;try{state.ws?.close()}catch{}});
 window.addEventListener('pageshow',()=>{checkVideo();if(state.localExport)endLocalExport()});
-if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js?v=44',{updateViaCache:'none'}).then(reg=>reg.update()).catch(()=>{}));
 if(store.get('hideInstall',false))$('#installCard').style.display='none';
 
 renderLists();applyPointerMode(settings.pointerMode);renderCurrentPcStatus();updateConnectButton();
