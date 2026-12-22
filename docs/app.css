@@ -233,4 +233,7 @@ body.session-active #screenWrap{touch-action:none!important;cursor:default!impor
 
 
 /* Real, visually transparent native field for iOS/Android system paste. */
-body.session-active #sessionView #nativeKeyboardInput.native-paste-ready{position:fixed!important;bottom:auto!important;width:56px!important;height:36px!important;opacity:1!important;pointer-events:auto!important;touch-action:auto!important;-webkit-user-select:text!important;user-select:text!important;-webkit-touch-callout:default!important;resize:none!important;overflow:hidden!important;outline:none!important;box-shadow:none!important;background:transparent!important;color:transparent!important;-webkit-text-fill-color:transparent!important;caret-color:transparent!important;}
+body.session-active #sessionView #nativeKeyboardInput.native-paste-ready{position:fixed!important;bottom:auto!important;width:96px!important;height:48px!important;opacity:1!important;pointer-events:auto!important;touch-action:auto!important;-webkit-user-select:text!important;user-select:text!important;-webkit-touch-callout:default!important;resize:none!important;overflow:hidden!important;outline:none!important;box-shadow:none!important;background:transparent!important;color:transparent!important;-webkit-text-fill-color:transparent!important;caret-color:transparent!important;}
+
+/* Let the OS own gestures on the actual editable field, not the remote bitmap. */
+html.session-active:has(#nativeKeyboardInput.native-paste-ready),body.session-active:has(#nativeKeyboardInput.native-paste-ready){touch-action:auto!important;-webkit-touch-callout:default!important}
