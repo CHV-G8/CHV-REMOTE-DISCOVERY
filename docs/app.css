@@ -242,3 +242,7 @@ html.session-active:has(#nativeKeyboardInput.native-paste-ready),body.session-ac
 .desktop-clipboard-menu{position:fixed;z-index:1200;min-width:210px;padding:5px;background:#172639;color:#f5f8ff;border:1px solid #405269;border-radius:8px;box-shadow:0 6px 24px #0008}
 .desktop-clipboard-menu button{display:flex;align-items:center;justify-content:space-between;gap:20px;width:100%;padding:9px 10px;text-align:left;border:0;border-radius:4px;background:transparent;color:inherit;font:inherit;font-size:14px;cursor:pointer}
 .desktop-clipboard-menu button:hover,.desktop-clipboard-menu button:focus-visible{background:#344965;outline:none}.desktop-clipboard-menu span{color:#b3c3d6;font-size:12px}
+
+/* Hide the physical local pointer only when the remote pointer is drawn. */
+@media (any-pointer:fine){body.session-active #screenWrap.mouse-mode.cursor-live{cursor:none!important}body.session-active #screenWrap.mouse-mode.cursor-live button,body.session-active #screenWrap.mouse-mode.cursor-live .edge-menu,body.session-active #screenWrap.mouse-mode.cursor-live .edge-menu *{cursor:pointer!important}}
+.desktop-clipboard-menu.touch-menu{min-width:220px;max-width:calc(100vw - 8px)}.desktop-clipboard-menu.touch-menu button{min-height:46px;padding:11px 12px;font-size:16px}.desktop-clipboard-menu.touch-menu span{font-size:12px}
