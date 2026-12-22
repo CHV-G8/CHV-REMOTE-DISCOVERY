@@ -379,6 +379,7 @@ function pauseVideo(message){
     resetRemoteInputStateForDesktopTransition();
   }
   videoPaused=true;
+  $('#screenWrap').classList.remove('cursor-live');
   $('#remoteScreen').style.visibility='hidden';
   $('#mouseCursor').style.visibility='hidden';
   const label=$('#screenPlaceholder span');
@@ -1003,6 +1004,8 @@ function probeCursorState(force=false){
   wsSend({type:'cursor_probe',x:state.cursor.x,y:state.cursor.y});
 }
 function updateCursorVisual(){
+  const live=settings.pointerMode==='mouse'&&state.connected&&!videoPaused;
+  $('#screenWrap').classList.toggle('cursor-live',live);
   if(settings.pointerMode!=='mouse')return;
   const g=remoteImageGeometry(fitImageBase(),state.zoom,state.panX,state.panY),c=$('#mouseCursor');
   const m=cursorMetrics(state.cursorShape,state.zoom);
@@ -1161,39 +1164,78 @@ function nativeTouchMove(e){
 function nativeTouchEnd(e){
   if(state.nativeContact?.id===e.pointerId)state.nativeContact=null;
 }
-// Desktop clipboard actions run only when a user explicitly chooses Copy or Paste.
-// The original Windows menu remains accessible, with Shift+right click as a shortcut.
+// One context menu on PC, iOS and Android. Clipboard access is only requested on explicit Copy or Paste.
+// The original Windows menu is still available through its own item.
 function closeDesktopClipboardMenu(){
   state.desktopClipboardTarget=null;
   $('#desktopClipboardMenu')?.classList.add('hidden');
 }
-function openDesktopClipboardMenu(e){
-  if(!e.isTrusted||!directPasteReady())return;
-  const menu=$('#desktopClipboardMenu');
-  state.desktopClipboardTarget={socket:state.ws,point:normalizedPoint(e.clientX,e.clientY)};
+function openDesktopClipboardMenu(e,point=null,anchor=null){
+  if(!e.isTrusted||!ordinaryViewerReady())return false;
+  const menu=$('#desktopClipboardMenu'),mobile=touchClipboardDevice();
+  const target=point||normalizedPoint(e.clientX,e.clientY);
+  if(!directPasteReady()){showWindowsContext(target);return true}
+  const at=anchor||{x:e.clientX,y:e.clientY};
+  if(mobile){state.nativeContact=null;suppressNativeForSelection()}
+  state.desktopClipboardTarget={socket:state.ws,point:{...target},anchor:{...at},mobile,selected:!!state.remoteSelection};
+  menu.classList.toggle('touch-menu',mobile);
   menu.classList.remove('hidden');
-  const x=Math.max(4,Math.min(window.innerWidth-menu.offsetWidth-4,e.clientX));
-  const y=Math.max(4,Math.min(window.innerHeight-menu.offsetHeight-4,e.clientY));
+  const vv=window.visualViewport,left=vv?.offsetLeft||0,top=vv?.offsetTop||0;
+  const width=vv?.width||window.innerWidth,height=vv?.height||window.innerHeight;
+  const x=Math.max(left+4,Math.min(left+width-menu.offsetWidth-4,at.x));
+  const y=Math.max(top+4,Math.min(top+height-menu.offsetHeight-4,at.y));
   menu.style.left=x+'px';menu.style.top=y+'px';
-  // Focus the menu only after it opens; no clipboard read until the command.
-  menu.querySelector('button')?.focus({preventScroll:true});
+  // No clipboard read until the command. Do not raise the mobile keyboard merely by opening a menu.
+  if(!mobile)menu.querySelector('button')?.focus({preventScroll:true});
+  return true;
+}
+function prepareMobileMenuPaste(target){
+  // Keep an existing Windows text selection for replacement. Otherwise focus
+  // the requested destination. The browser's native paste event remains the fallback.
+  if(!target.selected)clickAt(target.point,'left');
+  state.remoteSelection=null;state.remoteMenuPending=false;
+  state.keyboardTarget={...target.point};state.nativePasteAnchor={...target.anchor};
+  state.suppressRemoteKeyboard=false;
+  clearTimeout(state.focusProbeTimer);state.keyboardProbeArmed=false;
+  const input=$('#nativeKeyboardInput');
+  input.value='';input.setAttribute('inputmode','text');
+  try{input.focus({preventScroll:true});input.setSelectionRange(0,0)}catch{}
+  syncNativePasteTarget();
+}
+function restoreNativePastePrompt(){
+  // Keep the native editable field available when the browser refuses readText.
+  // Do not substitute the Windows clipboard or simulate a second paste.
+  if(!directPasteReady())return;
+  const input=$('#nativeKeyboardInput');
+  try{input.focus({preventScroll:true})}catch{}
+  syncNativePasteTarget();
+  toast('Toque e segure no mesmo campo e escolha Colar do dispositivo.');
 }
 function desktopClipboardCommand(e,action){
   const target=state.desktopClipboardTarget;
   if(!e.isTrusted||!target||target.socket!==state.ws||!directPasteReady()){closeDesktopClipboardMenu();return}
   closeDesktopClipboardMenu();
-  const input=$('#nativeKeyboardInput');
-  input.value='';input.setAttribute('inputmode','none');
-  try{input.focus({preventScroll:true})}catch{}
-  if(action==='copy')requestRemoteCopy(e);
-  else if(action==='paste')readLocalClipboard();
-  else if(action==='windows')showWindowsContext(target.point);
+  if(action==='windows'){showWindowsContext(target.point);return}
+  if(action==='copy'){
+    // Do not click the target or replace the remote selection before copying.
+    requestRemoteCopy(e);return;
+  }
+  if(action==='paste'){
+    if(target.mobile){
+      prepareMobileMenuPaste(target);
+      readLocalClipboard(restoreNativePastePrompt);
+    }else{
+      const input=$('#nativeKeyboardInput');input.value='';input.setAttribute('inputmode','none');
+      try{input.focus({preventScroll:true})}catch{}
+      readLocalClipboard();
+    }
+  }
 }
 function pointerDown(e){
   if(!state.connected||!inputAllowed())return;
   if(e.target.closest?.('#desktopClipboardMenu'))return;
   closeDesktopClipboardMenu();
-  if(e.isTrusted&&e.pointerType==='mouse'&&e.button===2&&!e.shiftKey&&!touchClipboardDevice()&&directPasteReady()&&insideScreen(e)){
+  if(e.isTrusted&&e.pointerType==='mouse'&&e.button===2&&!e.shiftKey&&directPasteReady()&&insideScreen(e)){
     e.preventDefault();openDesktopClipboardMenu(e);return;
   }
   adoptNativeContact(e);
@@ -1222,7 +1264,7 @@ function pointerDown(e){
       state.gesture=pinchSnapshot();
       const ps=[...state.pointers.values()];
       if(touchClipboardDevice()&&ps.every(p=>!p.physical)&&Math.abs(ps[0].time-ps[1].time)<260){
-        state.twoFingerRight={at:now,target:state.remoteSelection||(settings.pointerMode==='mouse'?{...state.cursor}:ps[0].remoteStart),valid:true};
+        state.twoFingerRight={at:now,target:state.remoteSelection||(settings.pointerMode==='mouse'?{...state.cursor}:ps[0].remoteStart),anchor:{x:(ps[0].x+ps[1].x)/2,y:(ps[0].y+ps[1].y)/2},valid:true};
       }else state.twoFingerRight=null;
     }else state.twoFingerRight=null;
     return;
@@ -1303,7 +1345,7 @@ function pointerUp(e){
       const right=state.twoFingerRight;state.twoFingerRight=null;state.pinchActive=false;state.gesture=null;resetGestureFlags();
       if(right?.valid&&e.isTrusted){
         const elapsed=performance.now()-right.at;
-        if(elapsed<450)showWindowsContext(right.target);
+        if(elapsed<450)openDesktopClipboardMenu(e,right.target,right.anchor);
         else if(elapsed>=500&&elapsed<=2200&&state.remoteSelection)requestRemoteCopy(e);
       }
     }else if(state.pointers.size===2)state.gesture=pinchSnapshot();
@@ -1532,7 +1574,7 @@ function pasteLocalEvent(e){
   if(e.target===native&&touchClipboardDevice())return;
   e.preventDefault();readLocalClipboard();
 }
-async function readLocalClipboard(){
+async function readLocalClipboard(onBlocked=null){
   if(!directPasteReady())return toast('Área de transferência não liberada ou sessão indisponível.');
   cancelLocalPaste();const socket=state.ws,request=state.clipboardRequest;
   const active=()=>socket===state.ws&&request===state.clipboardRequest&&directPasteReady();
@@ -1543,7 +1585,10 @@ async function readLocalClipboard(){
     if(!value||/^file:\/\//i.test(value)){toast('Sem texto disponível. Para arquivos, arraste ou use Arquivos.');return}
     sendClipboardText(value,socket);
   }catch{
-    if(active())toast('O navegador bloqueou a leitura. Use a opção nativa Colar no campo remoto.');
+    if(active()){
+      if(typeof onBlocked==='function')onBlocked();
+      else toast('O navegador bloqueou a leitura. Use a opção nativa Colar no campo remoto.');
+    }
   }
 }
 function directPasteAction(){
@@ -1939,7 +1984,7 @@ sw.addEventListener('keydown',screenKeyDown);
 document.addEventListener('paste',pasteLocalEvent);
 $$('[data-desktop-clipboard]').forEach(b=>b.addEventListener('click',e=>desktopClipboardCommand(e,b.dataset.desktopClipboard)));
 document.addEventListener('pointerdown',e=>{if(!e.target.closest?.('#desktopClipboardMenu'))closeDesktopClipboardMenu()},{capture:true});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&state.desktopClipboardTarget){e.preventDefault();closeDesktopClipboardMenu();try{$('#nativeKeyboardInput').focus({preventScroll:true})}catch{}}},{capture:true});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&state.desktopClipboardTarget){e.preventDefault();closeDesktopClipboardMenu();try{(touchClipboardDevice()?$('#screenWrap'):$('#nativeKeyboardInput')).focus({preventScroll:true})}catch{}}},{capture:true});
 sw.addEventListener('dragover',e=>{if(e.isTrusted&&ordinaryViewerReady()&&clipboardAllowed(true)&&Array.from(e.dataTransfer?.types||[]).includes('Files')){e.preventDefault();e.dataTransfer.dropEffect='copy'}});
 sw.addEventListener('drop',e=>{if(!e.isTrusted||!ordinaryViewerReady()||!clipboardAllowed(true))return;const files=Array.from(e.dataTransfer?.files||[]);if(files.length){e.preventDefault();sendFiles(files,true)}});
 sw.addEventListener('pointerdown',pointerDown,{passive:false});sw.addEventListener('pointermove',pointerMove,{passive:false});sw.addEventListener('pointerup',pointerUp,{passive:false});sw.addEventListener('pointercancel',pointerCancel,{passive:false});sw.addEventListener('lostpointercapture',pointerCancel);window.addEventListener('pointerup',e=>{if(state.pointers.has(e.pointerId)||state.edgeGesture?.id===e.pointerId)pointerUp(e)});window.addEventListener('pointercancel',pointerCancel);sw.addEventListener('wheel',wheel,{passive:false});sw.addEventListener('contextmenu',e=>e.preventDefault());sw.addEventListener('selectstart',e=>e.preventDefault());sw.addEventListener('dragstart',e=>e.preventDefault());
