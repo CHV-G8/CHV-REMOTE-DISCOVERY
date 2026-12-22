@@ -1012,14 +1012,33 @@ function clearLongPress(){
   clearTimeout(state.longPressTimer);state.longPressTimer=null;
 }
 function clearMouseDragArm(){clearTimeout(state.mouseDragArmTimer);state.mouseDragArmTimer=null;state.mouseDragArmed=false}
-// Long press outside the native editing field remains a Windows right click.
+// Mobile text-field hold is a request for the browser's native Paste authorization.
+// Never read during the timer: WebKit requires a trusted user gesture.
+function mobileTextPasteHold(){
+  return touchClipboardDevice()&&(state.cursorEditable||state.cursorShape==='ibeam');
+}
+function finishMobilePasteHold(e,target){
+  if(!e.isTrusted||e.pointerType!=='touch'||!touchClipboardDevice())return false;
+  if(!directPasteReady()){
+    toast('Colagem não autorizada nesta sessão.');return true;
+  }
+  // Focus the actual remote field first, then request the LOCAL clipboard within
+  // the trusted pointerup. WebKit may display its own Paste callout.
+  clickAt(target,'left');
+  readLocalClipboard();
+  return true;
+}
 function startLongPress(p){
   clearLongPress();state.longPressFired=false;
   state.longPressTimer=setTimeout(()=>{
     if(!state.connected||state.pointers.size!==1||state.pinchActive||state.dragging||state.doubleTapDrag||state.moved)return;
     state.longPressFired=true;clearMouseDragArm();
     const target=settings.pointerMode==='mouse'?state.cursor:p;
-    clickAt(target,'right');toast('Clique direito');
+    const ptr=[...state.pointers.values()][0];
+    if(mobileTextPasteHold()&&!ptr.physical){
+      // Delay until finger release; no remote right-click and no clipboard access here.
+      ptr.nativePasteTarget={...target};
+    }else{clickAt(target,'right');toast('Clique direito')}
     try{navigator.vibrate?.(18)}catch{};
   },620);
 }
@@ -1174,7 +1193,13 @@ function pointerUp(e){
     else if(state.pointers.size===2)state.gesture=pinchSnapshot();
     return;
   }
-  if(state.longPressFired){resetGestureFlags();state.lastTapAt=0;state.lastTapPos=null;return}
+  if(state.longPressFired){
+    const target=ptr.nativePasteTarget;
+    const paste=target&&!state.moved&&!state.dragging;
+    resetGestureFlags();state.lastTapAt=0;state.lastTapPos=null;
+    if(paste)finishMobilePasteHold(e,target);
+    return;
+  }
   if(ptr.physical){
     const point=normalizedPoint(e.clientX,e.clientY);state.cursor={...point};sendMouse('move',point,{button:ptr.button,buttons:ptr.button==='right'?2:1});sendMouse('up',point,{button:ptr.button,buttons:0});postInputRefresh('mouse_release');if(!state.moved&&ptr.button==='left'&&!state.suppressRemoteKeyboard)probeTextFocus(point);resetGestureFlags();return;
   }
@@ -1326,7 +1351,7 @@ async function readLocalClipboard(){
     if(!value||/^file:\/\//i.test(value)){toast('Sem texto disponível. Para arquivos, arraste ou use Arquivos.');return}
     sendClipboardText(value,socket);
   }catch{
-    if(active())toast('Autorize Colar quando o navegador solicitar. O texto do notebook não será usado.');
+    if(active())toast('A colagem local não foi autorizada. Tente segurar e soltar novamente, depois toque em Colar do iOS/Android.');
   }
 }
 function directPasteAction(){
