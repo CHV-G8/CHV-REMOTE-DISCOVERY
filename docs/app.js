@@ -39,7 +39,8 @@ function toast(msg){
   // A browser-required copy confirmation must survive unrelated status messages.
   const retry=state.remoteCopy?.retryButton;
   if(retry){t.appendChild(retry);return}
-  toast._t=setTimeout(()=>t.classList.add('hidden'),2400);
+  if(state.remoteCopy)return;
+  toast._t=setTimeout(()=>t.classList.add('hidden'),3000);
 }
 function cleanId(v){return (v||'').replace(/\D/g,'').slice(0,6)}
 function inputAllowed(){return !videoPaused&&!state.portableBlocked&&(!state.secureDesktop||(state.canAdmin&&state.remotePermissions.full_control));}
@@ -340,6 +341,10 @@ function handleMessage(e,code,secret,timeout){
     }
     if(o.type==='reveal_received_folder_result'){toast(o.ok?'Pasta CHV Remote aberta no computador':'Não foi possível abrir a pasta no computador');return}
     if(o.type==='clipboard_text'){receiveRemoteCopy(o);return}
+    if(o.type==='clipboard_copy_error'){
+      if(state.remoteCopy&&remoteCopyActive(state.remoteCopy)){clearRemoteCopy();toast(o.message||'O Windows não conseguiu copiar o texto.');}
+      return;
+    }
     if(o.type==='clipboard_image'&&state.remoteCopy){clearRemoteCopy();toast('A cópia para o dispositivo suporta texto nesta versão.');return}
     if(o.type==='file_list'){renderRemoteFileList(o);return}
     if(o.type==='file_list_error'){toast('Não foi possível abrir essa pasta no computador');return}
@@ -1448,19 +1453,20 @@ function clearRemoteCopy(){
   state.remoteCopy=null;clearTimeout(p.timer);
   if(p.reject&&!p.received)p.reject(Error('copy cancelled'));
   p.text='';
-  if(p.retryButton){p.retryButton.remove();$('#toast').classList.add('hidden')}
+  if(p.retryButton)p.retryButton.remove();
+  $('#toast').classList.add('hidden');
 }
 function copyRetry(p){
   if(!remoteCopyActive(p)||!p.received||!p.text||p.retryButton)return;
-  const box=$('#toast');toast('Texto recebido. O navegador exige um toque para copiar no dispositivo.');
+  const box=$('#toast');toast('Texto recebido do Windows. Toque para concluir a cópia neste dispositivo.');
   const b=document.createElement('button');b.type='button';b.textContent='Copiar no dispositivo';
-  b.style.cssText='display:block;margin:8px auto 0;padding:8px 14px;border-radius:8px;background:#fff;color:#132436;font-weight:600';
+  b.style.cssText='display:block;margin:8px auto 0;padding:12px 18px;border-radius:8px;background:#fff;color:#132436;font-weight:600;min-height:44px;pointer-events:auto';
   box.appendChild(b);p.retryButton=b;
   clearTimeout(toast._t);clearTimeout(p.timer);
-  p.timer=setTimeout(()=>{if(state.remoteCopy===p)clearRemoteCopy()},15000);
+  p.timer=setTimeout(()=>{if(state.remoteCopy===p){clearRemoteCopy();toast('Cópia não confirmada no dispositivo. Tente novamente.')}},30000);
   b.onclick=e=>{
     if(!e.isTrusted||!remoteCopyActive(p))return;
-    if(!navigator.clipboard?.writeText){clearRemoteCopy();toast('O navegador não disponibiliza a cópia local.');return}
+    if(!navigator.clipboard?.writeText){b.textContent='Cópia local indisponível neste navegador';return}
     try{
       Promise.resolve(navigator.clipboard.writeText(p.text)).then(()=>{
         if(remoteCopyActive(p)){clearRemoteCopy();toast('Texto copiado no Windows e neste dispositivo.')}
@@ -1494,7 +1500,10 @@ function requestRemoteCopy(e){
   const p={socket:state.ws,received:false,text:'',failed:false,writing:false,resolve:null,reject:null,timer:null};
   state.remoteCopy=p;
   p.timer=setTimeout(()=>{
-    if(state.remoteCopy===p){clearRemoteCopy();toast('O Windows não retornou texto. Selecione o texto e tente novamente.')}
+    if(state.remoteCopy===p){
+      if(p.received){copyRetry(p);return}
+      clearRemoteCopy();toast('O Windows não retornou texto. Verifique se o aplicativo remoto está atualizado (WEB35).');
+    }
   },8000);
   try{
     if(navigator.clipboard?.write&&typeof ClipboardItem==='function'){
@@ -1517,6 +1526,11 @@ function receiveRemoteCopy(o){
     clearRemoteCopy();toast('O Windows não retornou um texto válido.');return;
   }
   p.received=true;p.text=text;
+  clearTimeout(p.timer);
+  // A received text is not yet a local clipboard write. Keep the session visible
+  // until the browser confirms it, or offer the explicit confirmation.
+  p.timer=setTimeout(()=>{if(remoteCopyActive(p))copyRetry(p)},1800);
+  toast('Texto recebido do Windows. Gravando no dispositivo…');
   if(p.resolve)p.resolve(new Blob([text],{type:'text/plain'}));
   if(p.failed)writeReceivedText(p);
 }
@@ -2017,7 +2031,7 @@ window.addEventListener('blur',()=>{
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')leaveViewer();else {resumeSessionAudio();checkVideo();scheduleFilePickerReturn()}});
 window.addEventListener('pagehide',e=>{cancelPointerSequence();releaseModifiers();if(e.persisted||state.filePicker||state.localExport)return;try{state.ws?.close()}catch{}});
 window.addEventListener('pageshow',()=>{checkVideo();if(state.localExport)endLocalExport()});
-if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js?v=45',{updateViaCache:'none'}).then(reg=>reg.update()).catch(()=>{}));
+if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js?v=46',{updateViaCache:'none'}).then(reg=>reg.update()).catch(()=>{}));
 if(store.get('hideInstall',false))$('#installCard').style.display='none';
 
 renderLists();applyPointerMode(settings.pointerMode);renderCurrentPcStatus();updateConnectButton();
