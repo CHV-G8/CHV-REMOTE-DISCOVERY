@@ -1153,6 +1153,11 @@ function nativeTouchDown(e){
   }
   if(!state.pointers.size)state.nativeContact=nativeTouchRecord(e);
 }
+function nativeTouchMove(e){
+  const p=state.nativeContact;if(p?.id!==e.pointerId)return;
+  if(Math.hypot(e.clientX-p.startX,e.clientY-p.startY)>12)state.nativeContact=null;
+  else {p.x=e.clientX;p.y=e.clientY}
+}
 function nativeTouchEnd(e){
   if(state.nativeContact?.id===e.pointerId)state.nativeContact=null;
 }
@@ -1948,7 +1953,7 @@ document.addEventListener('selectstart',e=>{if(sessionActive()&&!e.target.closes
 document.addEventListener('contextmenu',e=>{if(sessionActive()&&!e.target.closest?.('input,textarea'))e.preventDefault()},{capture:true});
 document.addEventListener('dragstart',e=>{if(sessionActive())e.preventDefault()},{capture:true});
 document.addEventListener('selectionchange',()=>{if(sessionActive()){const sel=window.getSelection?.();if(sel&&!$('#nativeKeyboardInput').matches(':focus'))try{sel.removeAllRanges()}catch{}}});
-const nki=$('#nativeKeyboardInput');nki.addEventListener('pointerdown',nativeTouchDown,{passive:false});window.addEventListener('pointerup',nativeTouchEnd,{capture:true});window.addEventListener('pointercancel',nativeTouchEnd,{capture:true});
+const nki=$('#nativeKeyboardInput');nki.addEventListener('pointerdown',nativeTouchDown,{passive:false});window.addEventListener('pointermove',nativeTouchMove,{capture:true,passive:true});window.addEventListener('pointerup',nativeTouchEnd,{capture:true});window.addEventListener('pointercancel',nativeTouchEnd,{capture:true});
 nki.addEventListener('focus',syncNativePasteTarget);nki.addEventListener('blur',syncNativePasteTarget);nki.addEventListener('beforeinput',nativeBeforeInput);nki.addEventListener('input',nativePasteInput);nki.addEventListener('keydown',nativeKeyDown);nki.addEventListener('compositionstart',()=>state.keyboardComposing=true);nki.addEventListener('compositionend',nativeCompositionEnd);
 
 function fullscreenChanged(){
