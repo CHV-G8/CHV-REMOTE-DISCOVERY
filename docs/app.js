@@ -19,7 +19,7 @@ const state={
   cursorShape:'arrow',cursorEditable:false,cursorNumeric:false,cursorProbeAt:0,
   remotePath:'',remoteParent:'',remoteEntries:[],remoteSelected:new Set(),receivedReady:[],
   remotePermissions:{audio:true,microphone:true,files:null,clipboard:false,full_control:false},keyboardReframeTimers:[],keyboardTarget:null,
-  secureDesktop:false,portableBlocked:false,secureProbeTimers:[],filePicker:null,fileSelectionSocket:null,fileSelectionClipboard:false,clipboardRequest:0,clipboardKeyTimer:null,nativePasteAnchor:null,nativePasteArmed:false,nativePasteTimer:null,remoteSelection:null,remoteMenuPending:false,remoteCopy:null,filePickerSerial:0,fileReturnTimers:[],suppressRemoteKeyboard:false,fileSending:false,captureBlob:null,captureUrl:null,localExport:false,localExportTimer:null,cadPending:false,cadTimer:null,cadDenied:false
+  secureDesktop:false,portableBlocked:false,secureProbeTimers:[],filePicker:null,fileSelectionSocket:null,fileSelectionClipboard:false,clipboardRequest:0,clipboardKeyTimer:null,nativePasteAnchor:null,remoteSelection:null,twoFingerRight:null,remoteMenuPending:false,remoteCopy:null,filePickerSerial:0,fileReturnTimers:[],suppressRemoteKeyboard:false,fileSending:false,captureBlob:null,captureUrl:null,localExport:false,localExportTimer:null,cadPending:false,cadTimer:null,cadDenied:false
 };
 const settings=Object.assign({
   quality:'balanced',savePasswords:false,autoAudio:true,autoMic:true,pointerMode:'mouse'
@@ -239,7 +239,7 @@ function schedulePresence(){
 async function connect(){
   if(state.connecting||state.connected)return;
   const code=cleanId($('#remoteId').value),secret=$('#remotePassword').value;
-  state.filePicker=null;state.fileSending=false;state.fileSelectionSocket=null;state.fileSelectionClipboard=false;state.remoteSelection=null;state.remoteMenuPending=false;clearFileReturnTimers();state.suppressRemoteKeyboard=false;clearKeyboardViewport();
+  state.filePicker=null;state.fileSending=false;state.fileSelectionSocket=null;state.fileSelectionClipboard=false;state.remoteSelection=null;state.twoFingerRight=null;state.remoteMenuPending=false;clearFileReturnTimers();state.suppressRemoteKeyboard=false;clearKeyboardViewport();
   state.remotePermissions={audio:true,microphone:true,files:null,clipboard:false,full_control:false};state.secureDesktop=false;state.portableBlocked=false;clearSecureProbeTimers();
   // connect() originates from a real tap, so resume WebAudio here while iOS still
   // considers it a user gesture. The host permission still decides what is sent.
@@ -342,7 +342,7 @@ function handleMessage(e,code,secret,timeout){
       if(o.feature==='privileged'){beforeChange=null;state.cadDenied=true;state.cadPending=false;clearTimeout(state.cadTimer)}
       if(o.feature==='audio'||o.feature==='system_audio'){state.remotePermissions.audio=false;stopAudioSources(65);renderAudioButtons()}
       if(o.feature==='microphone'){state.remotePermissions.microphone=false;stopAudioSources(77);renderAudioButtons()}
-      if(o.feature==='clipboard'){state.remotePermissions.clipboard=false;cancelLocalPaste();clearRemoteCopy();disarmNativePasteSurface()}
+      if(o.feature==='clipboard'){state.remotePermissions.clipboard=false;cancelLocalPaste();clearRemoteCopy();syncNativePasteTarget()}
       if(o.feature==='files')state.remotePermissions.files=false;
       toast(o.message||'Ação bloqueada pelo computador remoto');
     }
@@ -371,7 +371,7 @@ function repeatsPreviousScreen(u){
 }
 
 function pauseVideo(message){
-  cancelLocalPaste();clearRemoteCopy();disarmNativePasteSurface();
+  cancelLocalPaste();clearRemoteCopy();
   if(!videoPaused){
     // Descartar movimentos, soltar botões já pressionados e cancelar gestos.
     state.pendingMouseMove=null;
@@ -399,7 +399,7 @@ function clearDecoder(){
   state.slowWindows=state.goodWindows=0;
 }
 function resetVideo(){
-  cancelLocalPaste();clearRemoteCopy();disarmNativePasteSurface();clickCount=keyCount=nextControlCheck=0;
+  cancelLocalPaste();clearRemoteCopy();clickCount=keyCount=nextControlCheck=0;
   stopAudioSources();state.audioPacketAt=state.audioRequestAt=0;state.decodeMs=0;state.profileKey='';state.profileAt=0;state.videoTier=0;
   clearTimeout(state.interactionBurstTimer);clearTimeout(state.sharpTimer);for(const t of state.postInputTimers)clearTimeout(t);state.postInputTimers=[];
   clearInterval(videoTimer);videoTimer=null;
@@ -1017,44 +1017,11 @@ function clearLongPress(){
 function clearMouseDragArm(){clearTimeout(state.mouseDragArmTimer);state.mouseDragArmTimer=null;state.mouseDragArmed=false}
 // Mobile text-field hold is a request for the browser's native Paste authorization.
 // Never read during the timer: WebKit requires a trusted user gesture.
-const WINDOWS_HOLD_MS=280,LOCAL_HOLD_MS=650;
-// Choose the menu only on release; timers never open a menu or read clipboard.
-function classifyMobileHold(elapsed,editable,moved,selected=false){
-  if(moved||elapsed<WINDOWS_HOLD_MS)return null;
-  if(elapsed<LOCAL_HOLD_MS)return 'windows';
-  if(selected)return 'copy';
-  return editable?'local':'windows';
-}
-function disarmNativePasteSurface(){
-  clearTimeout(state.nativePasteTimer);state.nativePasteTimer=null;
-  state.nativePasteArmed=false;state.nativePasteAnchor=null;
-  syncNativePasteTarget();
-}
-function armNativePasteSurface(){
-  clearTimeout(state.nativePasteTimer);
-  state.nativePasteArmed=true;
-  const socket=state.ws;
-  state.nativePasteTimer=setTimeout(()=>{
-    if(state.ws===socket)disarmNativePasteSurface();
-  },15000);
-}
-function finishTimedMobileHold(e,ptr,elapsed,moved){
-  if(!e.isTrusted||e.pointerType!=='touch'||ptr.physical||!touchClipboardDevice())return false;
-  const editable=!state.remoteMenuPending&&(ptr.textCandidate||state.cursorEditable||state.cursorShape==='ibeam');
-  const action=classifyMobileHold(elapsed,editable,moved,!!state.remoteSelection&&!state.remoteMenuPending);
-  if(!action)return false;
-  const target=settings.pointerMode==='mouse'?{...state.cursor}:ptr.remoteStart;
-  if(action==='local'){
-    state.remoteSelection=null;
-    finishMobilePasteHold(e,target);
-  }else if(action==='copy'){
-    // Preserve the selection; do not click the remote field before Ctrl+C.
-    suppressNativeForSelection();requestRemoteCopy(e);
-  }else showWindowsContext(state.remoteSelection||target);
-  return true;
+function mobileTextPasteHold(){
+  return touchClipboardDevice()&&!state.remoteSelection&&!state.remoteMenuPending&&(state.cursorEditable||state.cursorShape==='ibeam');
 }
 function suppressNativeForSelection(){
-  state.suppressRemoteKeyboard=true;disarmNativePasteSurface();
+  state.suppressRemoteKeyboard=true;state.nativePasteAnchor=null;
   clearTimeout(state.focusProbeTimer);state.keyboardProbeArmed=false;
   clearKeyboardReframeTimers();
   const input=$('#nativeKeyboardInput');try{input.blur()}catch{}
@@ -1071,7 +1038,6 @@ function showWindowsContext(target){
   state.remoteMenuPending=true;state.remoteSelection=null;
   suppressNativeForSelection();
   clickAt(target,'right');
-  requestImmediateFrame('right_click');
   toast('Menu do Windows');
 }
 function finishMobilePasteHold(e,target){
@@ -1083,7 +1049,7 @@ function finishMobilePasteHold(e,target){
   // Native iOS paste is delivered as a trusted paste/beforeinput/input event.
   clickAt(target,'left');
   state.keyboardTarget={...target};
-  state.nativePasteAnchor={x:e.clientX,y:e.clientY};armNativePasteSurface();
+  state.nativePasteAnchor={x:e.clientX,y:e.clientY};
   clearTimeout(state.focusProbeTimer);state.keyboardProbeArmed=false;
   state.suppressRemoteKeyboard=false;
   const input=$('#nativeKeyboardInput');
@@ -1091,22 +1057,21 @@ function finishMobilePasteHold(e,target){
   try{input.focus({preventScroll:true});input.setSelectionRange(0,0)}catch{}
   syncNativePasteTarget();
   probeTextFocus(target,true);
-  toast('Colagem do dispositivo ativada. Se necessário, pressione o mesmo ponto e escolha Colar.');
+  toast('Mantenha o dedo no mesmo ponto e escolha Colar do iPhone/Android.');
   return true;
 }
 function startLongPress(p){
   clearLongPress();state.longPressFired=false;
-  if(touchClipboardDevice()){
-    // Wait for pointerup so a longer hold does not first open Windows.
-    // Movement, pinch, drag and cancellation keep their normal behavior.
-    return;
-  }
   state.longPressTimer=setTimeout(()=>{
     if(!state.connected||state.pointers.size!==1||state.pinchActive||state.dragging||state.doubleTapDrag||state.moved)return;
     state.longPressFired=true;clearMouseDragArm();
     const target=settings.pointerMode==='mouse'?state.cursor:p;
-    clickAt(target,'right');toast('Clique direito');
-    try{navigator.vibrate?.(18)}catch{}
+    const ptr=[...state.pointers.values()][0];
+    if(mobileTextPasteHold()&&!ptr.physical){
+      // Delay until finger release; no remote right-click and no clipboard access here.
+      ptr.nativePasteTarget={...target};
+    }else if(touchClipboardDevice()){showWindowsContext(state.remoteSelection||target)}else{clickAt(target,'right');toast('Clique direito')}
+    try{navigator.vibrate?.(18)}catch{};
   },620);
 }
 function releasePressedMouse(){
@@ -1120,13 +1085,13 @@ function resetGestureFlags(){
 }
 function cancelPointerSequence(){
   const ids=[...state.pointers.keys()],edgeId=state.edgeGesture?.id;
-  state.pointers.clear();state.gesture=null;state.pinchActive=false;state.edgeGesture=null;
+  state.pointers.clear();state.gesture=null;state.pinchActive=false;state.edgeGesture=null;state.twoFingerRight=null;
   state.lastTapAt=0;state.lastTapPos=null;resetGestureFlags();
   const wrap=$('#screenWrap');
   for(const id of [...ids,edgeId])if(id!=null)try{if(wrap.hasPointerCapture?.(id))wrap.releasePointerCapture(id)}catch{}
 }
 function leaveViewer(){
-  cancelLocalPaste();discardMouseMove();disarmNativePasteSurface();state.remoteSelection=null;state.remoteMenuPending=false;
+  cancelLocalPaste();discardMouseMove();state.nativePasteAnchor=null;state.remoteSelection=null;state.remoteMenuPending=false;
   if(document.visibilityState==='hidden')clearRemoteCopy();
   const focused=document.activeElement;
   if(focused===$('#screenWrap')||focused===$('#nativeKeyboardInput'))focused.blur();
@@ -1167,7 +1132,7 @@ function followCursorPan(){
 }
 function pointerDown(e){
   if(!state.connected||!inputAllowed())return;
-  cancelLocalPaste();disarmNativePasteSurface();
+  cancelLocalPaste();state.nativePasteAnchor=null;
   if(e.target.closest?.('button,.edge-menu,.edge-submenu'))return;
   if(touchClipboardDevice()&&document.activeElement===$('#nativeKeyboardInput'))$('#nativeKeyboardInput').blur();
   if(state.filePicker)finishFilePicker(state.filePicker.id);
@@ -1188,7 +1153,13 @@ function pointerDown(e){
   state.pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,time:now,physical,button:e.button===2?'right':'left',textCandidate:state.cursorEditable||state.cursorShape==='ibeam',remoteStart:settings.pointerMode==='mouse'?{...state.cursor}:normalizedPoint(e.clientX,e.clientY)});
   if(state.pointers.size>=2){
     resetGestureFlags();state.lastTapAt=0;state.lastTapPos=null;state.pinchActive=true;
-    if(state.pointers.size===2)state.gesture=pinchSnapshot();
+    if(state.pointers.size===2){
+      state.gesture=pinchSnapshot();
+      const ps=[...state.pointers.values()];
+      if(touchClipboardDevice()&&ps.every(p=>!p.physical)&&Math.abs(ps[0].time-ps[1].time)<180){
+        state.twoFingerRight={at:now,target:state.remoteSelection||(settings.pointerMode==='mouse'?{...state.cursor}:ps[0].remoteStart),valid:true};
+      }else state.twoFingerRight=null;
+    }else state.twoFingerRight=null;
     return;
   }
   if(physical){
@@ -1231,7 +1202,8 @@ function pointerMove(e){
   }
   e.preventDefault();const prev={x:ptr.x,y:ptr.y};ptr.x=e.clientX;ptr.y=e.clientY;
   if(state.pinchActive){
-    if(state.pointers.size>=2)handlePinch();
+    if(state.twoFingerRight&&Math.hypot(ptr.x-ptr.startX,ptr.y-ptr.startY)>8)state.twoFingerRight.valid=false;
+    if(state.pointers.size>=2&&(!state.twoFingerRight||!state.twoFingerRight.valid))handlePinch();
     return;
   }
   const dx=e.clientX-prev.x,dy=e.clientY-prev.y;
@@ -1263,15 +1235,22 @@ function pointerUp(e){
   state.pointers.delete(e.pointerId);
   if(state.pinchActive){
     if(state.pointers.size===0){
-      state.pinchActive=false;state.gesture=null;resetGestureFlags();
+      const right=state.twoFingerRight;state.twoFingerRight=null;state.pinchActive=false;state.gesture=null;resetGestureFlags();
+      if(right?.valid&&e.isTrusted){
+        const elapsed=performance.now()-right.at;
+        if(elapsed<350)showWindowsContext(right.target);
+        else if(elapsed>=500&&elapsed<=2200&&state.remoteSelection)requestRemoteCopy(e);
+      }
     }else if(state.pointers.size===2)state.gesture=pinchSnapshot();
     return;
   }
-  const holdMoved=state.moved||state.dragging||state.doubleTapDrag||Math.hypot(e.clientX-ptr.startX,e.clientY-ptr.startY)>6;
-  if(finishTimedMobileHold(e,ptr,performance.now()-ptr.time,holdMoved)){
-    resetGestureFlags();state.lastTapAt=0;state.lastTapPos=null;return;
+  if(state.longPressFired){
+    const target=ptr.nativePasteTarget;
+    const paste=target&&!state.moved&&!state.dragging;
+    resetGestureFlags();state.lastTapAt=0;state.lastTapPos=null;
+    if(paste)finishMobilePasteHold(e,target);
+    return;
   }
-  if(state.longPressFired){resetGestureFlags();state.lastTapAt=0;state.lastTapPos=null;return}
   if(ptr.physical){
     const point=normalizedPoint(e.clientX,e.clientY);state.cursor={...point};sendMouse('move',point,{button:ptr.button,buttons:ptr.button==='right'?2:1});sendMouse('up',point,{button:ptr.button,buttons:0});postInputRefresh('mouse_release');if(!state.moved&&ptr.button==='left'&&!state.suppressRemoteKeyboard)probeTextFocus(point);resetGestureFlags();return;
   }
@@ -1361,7 +1340,7 @@ function syncNativePasteTarget(){
   const input=$('#nativeKeyboardInput');
   if(!input)return;
   const ready=touchClipboardDevice()&&document.activeElement===input&&
-    state.nativePasteArmed&&!state.suppressRemoteKeyboard&&!state.remoteSelection&&!state.remoteMenuPending&&directPasteReady();
+    !state.suppressRemoteKeyboard&&!state.remoteSelection&&!state.remoteMenuPending&&directPasteReady();
   input.classList.toggle('native-paste-ready',ready);
   if(!ready){input.style.removeProperty('left');input.style.removeProperty('top');return}
   const wrap=$('#screenWrap'),r=wrap.getBoundingClientRect(),f=fitImageBase(),p=state.keyboardTarget||state.cursor;
@@ -1483,7 +1462,7 @@ function pasteLocalEvent(e){
   if(!e.isTrusted||!sessionActive()||!(e.target===wrap||e.target===native||(e.target===document.body&&document.activeElement===wrap)))return;
   if(!directPasteReady()){e.preventDefault();cancelLocalPaste();toast('Colagem indisponível nesta sessão.');return}
   cancelLocalPaste();
-  if(pasteData(e.clipboardData)){e.preventDefault();disarmNativePasteSurface();return}
+  if(pasteData(e.clipboardData)){e.preventDefault();return}
   // A native editable field may receive its data in beforeinput/input instead.
   if(e.target===native&&touchClipboardDevice())return;
   e.preventDefault();readLocalClipboard();
@@ -1512,8 +1491,8 @@ function nativeBeforeInput(e){
   if(e.inputType==='insertFromPaste'||e.inputType==='insertFromPasteAsQuotation'){
     cancelLocalPaste();
     if(!e.isTrusted||!directPasteReady()){e.preventDefault();return}
-    if(e.dataTransfer&&pasteData(e.dataTransfer)){e.preventDefault();disarmNativePasteSurface();return}
-    if(e.data){e.preventDefault();sendClipboardText(e.data);disarmNativePasteSurface()}
+    if(e.dataTransfer&&pasteData(e.dataTransfer)){e.preventDefault();return}
+    if(e.data){e.preventDefault();sendClipboardText(e.data)}
     return;
   }
   if(e.inputType==='insertText'&&e.data){e.preventDefault();typeText(e.data)}
@@ -1523,7 +1502,7 @@ function nativeBeforeInput(e){
 function nativePasteInput(e){
   if(e.inputType!=='insertFromPaste'&&e.inputType!=='insertFromPasteAsQuotation')return;
   const value=e.target.value;e.target.value='';
-  if(e.isTrusted&&value&&directPasteReady()){cancelLocalPaste();sendClipboardText(value);disarmNativePasteSurface()}
+  if(e.isTrusted&&value&&directPasteReady()){cancelLocalPaste();sendClipboardText(value)}
 }
 function schedulePasteFallback(e){
   if(!e.isTrusted||e.repeat||e.defaultPrevented||e.isComposing||e.altKey||!(e.ctrlKey||e.metaKey)||String(e.key).toLowerCase()!=='v'||!directPasteReady())return;
@@ -1906,7 +1885,7 @@ document.addEventListener('selectstart',e=>{if(sessionActive()&&!e.target.closes
 document.addEventListener('contextmenu',e=>{if(sessionActive()&&!e.target.closest?.('input,textarea'))e.preventDefault()},{capture:true});
 document.addEventListener('dragstart',e=>{if(sessionActive())e.preventDefault()},{capture:true});
 document.addEventListener('selectionchange',()=>{if(sessionActive()){const sel=window.getSelection?.();if(sel&&!$('#nativeKeyboardInput').matches(':focus'))try{sel.removeAllRanges()}catch{}}});
-const nki=$('#nativeKeyboardInput');nki.addEventListener('focus',syncNativePasteTarget);nki.addEventListener('blur',disarmNativePasteSurface);nki.addEventListener('beforeinput',nativeBeforeInput);nki.addEventListener('input',nativePasteInput);nki.addEventListener('keydown',nativeKeyDown);nki.addEventListener('compositionstart',()=>state.keyboardComposing=true);nki.addEventListener('compositionend',nativeCompositionEnd);
+const nki=$('#nativeKeyboardInput');nki.addEventListener('focus',syncNativePasteTarget);nki.addEventListener('blur',syncNativePasteTarget);nki.addEventListener('beforeinput',nativeBeforeInput);nki.addEventListener('input',nativePasteInput);nki.addEventListener('keydown',nativeKeyDown);nki.addEventListener('compositionstart',()=>state.keyboardComposing=true);nki.addEventListener('compositionend',nativeCompositionEnd);
 
 function fullscreenChanged(){
   const native=!!(document.fullscreenElement||document.webkitFullscreenElement);
