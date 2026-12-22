@@ -61,9 +61,30 @@ async function connect(){
   assert.equal(offers[0].batch_final,false);assert.equal(offers[1].batch_final,true);
   assert.equal(sent.filter(x=>ArrayBuffer.isView(x)&&x[0]===68).length,2);
   assert.equal(state.fileSending,false);
-  const beforePaste=events.length;
-  $('#clipboardRemoteBtn').onclick();
-  assert.deepEqual(events.slice(beforePaste).filter(e=>e.type==='input').map(e=>[e.key,e.down]),[['ctrl',true],['v',true],['v',false],['ctrl',false]]);
+  {
+  assert(!html.includes('id="clipboardSheet"'));
+  $('#sessionView').classList.contains=name=>name==='active';
+  let prevented=0;
+  context.pasteEvent={isTrusted:true,target:$('#screenWrap'),preventDefault:()=>prevented++,clipboardData:{files:[],items:[],types:['text/plain'],getData:t=>t==='text/plain'?'Texto direto ç':''}};
+  const before=count('clipboard_text_push');run('pasteLocalEvent(pasteEvent)');
+  assert.equal(count('clipboard_text_push'),before+1);assert.equal(prevented,1);
+  assert.equal(events.filter(e=>e.type==='clipboard_text_push').at(-1).text,'Texto direto ç');
+  run('pasteLocalEvent({...pasteEvent,isTrusted:false})');assert.equal(count('clipboard_text_push'),before+1);
+  context.pasteEvent.target=$('#nativeKeyboardInput');
+  run('pasteLocalEvent(pasteEvent)');assert.equal(count('clipboard_text_push'),before+2);
+  context.nativeInputEvent={isTrusted:true,inputType:'insertFromPaste',target:$('#nativeKeyboardInput')};
+  context.nativeInputEvent.target.value='Texto do iOS';run('nativePasteInput(nativeInputEvent)');
+  assert.equal(count('clipboard_text_push'),before+3);
+  context.navigator.clipboard={readText:async()=>'Texto do botão'};
+  await run('readLocalClipboard()');
+  assert.equal(count('clipboard_text_push'),before+4);
+  assert.equal(events.filter(e=>e.type==='clipboard_text_push').at(-1).text,'Texto do botão');
+  context.navigator.clipboard={readText:()=>new Promise(resolve=>context.finishClipboard=resolve)};
+  const pendingPaste=run('readLocalClipboard()');run('cancelLocalPaste()');context.finishClipboard('Não enviar');await pendingPaste;
+  assert.equal(count('clipboard_text_push'),before+4);
+  $('#sessionView').classList.contains=()=>false;
+  console.log('OK: colagem direta, iOS, leitura explícita e cancelamento sem painel');
+  }
   send({type:'permission_state',privileged:true,audio:false,microphone:false,clipboard:false,files:false});
   assert.equal(run("sendClipboardText('blocked')"),false);
   events.length=0;
