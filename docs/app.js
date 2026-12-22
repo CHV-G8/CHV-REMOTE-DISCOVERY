@@ -35,7 +35,11 @@ let thumbnails=store.get('thumbnails',{});
 
 function toast(msg){
   const t=$('#toast');t.textContent=msg;t.classList.remove('hidden');
-  clearTimeout(toast._t);toast._t=setTimeout(()=>t.classList.add('hidden'),2400);
+  clearTimeout(toast._t);
+  // A browser-required copy confirmation must survive unrelated status messages.
+  const retry=state.remoteCopy?.retryButton;
+  if(retry){t.appendChild(retry);return}
+  toast._t=setTimeout(()=>t.classList.add('hidden'),2400);
 }
 function cleanId(v){return (v||'').replace(/\D/g,'').slice(0,6)}
 function inputAllowed(){return !videoPaused&&!state.portableBlocked&&(!state.secureDesktop||(state.canAdmin&&state.remotePermissions.full_control));}
