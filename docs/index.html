@@ -13,7 +13,7 @@
   <link rel="manifest" href="manifest.webmanifest?v=11">
   <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png?v=11">
   <link rel="icon" type="image/png" href="icon-180.png?v=11">
-  <link rel="stylesheet" href="app.css?v=26">
+  <link rel="stylesheet" href="app.css?v=28">
 </head>
 <body>
   <div id="app">
@@ -70,7 +70,7 @@
             <select id="pointerMode"><option value="mouse">Mouse</option><option value="touch">Touch Screen</option></select>
           </div>
         </div>
-        <div class="card about"><strong>CHV Remote Web App</strong><p>Versão PWA 3.4.8 • conexão via CHV Relay • teclado e transferências móveis otimizados.</p></div>
+        <div class="card about"><strong>CHV Remote Web App</strong><p>Versão PWA 3.4.9 • conexão via CHV Relay • teclado e transferências móveis otimizados.</p></div>
       </section>
 
       <section id="sessionView" class="view session-view">
@@ -107,6 +107,7 @@
           <div id="quickActionsMenu" class="edge-submenu hidden">
             <button id="actionCadBtn" class="edge-bubble">⌘<small>Ctrl Alt Del</small></button>
             <button id="actionScreenshotBtn" class="edge-bubble">◉<small>Captura</small></button>
+            <button id="actionClipboardBtn" class="edge-bubble" aria-label="Colar do dispositivo">▣<small>Colar</small></button>
             <button id="actionAudioBtn" class="edge-bubble">♫<small>Áudio</small></button>
             <button id="actionMicBtn" class="edge-bubble">●<small>Microfone</small></button>
           </div>
@@ -141,12 +142,25 @@
       </div>
     </div>
 
+    <div id="clipboardSheet" class="sheet hidden">
+      <div class="sheet-card">
+        <div class="sheet-head"><strong>Colar na sessão remota</strong><button data-close-sheet="clipboardSheet">Fechar</button></div>
+        <p>Selecione o destino no computador remoto antes de colar.</p>
+        <button id="clipboardReadBtn" class="sheet-action">Colar texto copiado</button>
+        <textarea id="clipboardText" rows="4" maxlength="262144" autocomplete="off" spellcheck="false" placeholder="Ou toque aqui e use Colar" aria-label="Texto a enviar para a sessão remota"></textarea>
+        <button id="clipboardSendBtn" class="sheet-action">Enviar texto</button>
+        <button id="clipboardFilesBtn" class="sheet-action">Selecionar arquivos para colar</button>
+        <p class="clipboard-hint">No computador, use Ctrl+V na tela remota. No celular, use Colar texto copiado ou selecione arquivos. O navegador pode não disponibilizar arquivos copiados.</p>
+      </div>
+    </div>
+
     <div id="keyboardSheet" class="sheet keyboard-sheet hidden">
       <div class="sheet-card keyboard-card">
         <div class="sheet-head"><strong>Teclado remoto</strong><button data-close-sheet="keyboardSheet">Fechar</button></div>
         <div class="keyboard-top-actions">
           <button id="nativeKeyboardBtn" class="sheet-action">⌨ Teclado do celular</button>
           <button id="numericKeyboardBtn" class="sheet-action">123 Números</button>
+          <button id="keyboardClipboardBtn" class="sheet-action">Colar do dispositivo</button>
           <button id="keyboardCadBtn" class="sheet-action danger-lite">Ctrl + Alt + Del</button>
         </div>
         <div id="specialKeyboard" class="special-keyboard">
@@ -203,6 +217,6 @@
     </div>
     <div id="toast" class="toast hidden"></div>
   </div>
-  <script src="app.js?v=27"></script>
+  <script src="app.js?v=28"></script>
 </body>
 </html>

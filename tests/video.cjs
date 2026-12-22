@@ -45,6 +45,15 @@ async function connect(){
 (async()=>{
   await connect();
   const ws=state.ws;
+  assert.equal(run("sendClipboardText('blocked')"),false);
+  send({type:'permission_state',privileged:true,audio:false,microphone:false,clipboard:true,files:true});
+  assert.equal(run("sendClipboardText('Olá, ação!')"),true);
+  assert.deepEqual(events.find(e=>e.type==='clipboard_text_push'),{type:'clipboard_text_push',text:'Olá, ação!'});
+  assert.equal(run("sendClipboardText('stale',{})"),false);
+  send({type:'permission_state',privileged:true,audio:false,microphone:false,clipboard:false,files:false});
+  assert.equal(run("sendClipboardText('blocked')"),false);
+  events.length=0;
+  console.log('OK: clipboard explícito, Unicode, permissões e isolamento de sessão');
   // Physical input is scoped to the remote image on the ordinary desktop.
   const wrap=$('#screenWrap'),inputEvents=()=>events.filter(x=>x.type==='input');
   $('#sessionView').classList.contains=name=>name==='active';

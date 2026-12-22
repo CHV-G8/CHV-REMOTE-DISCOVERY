@@ -18,8 +18,8 @@ const state={
   interactionBurstTimer:null,interactionBurst:false,postInputTimers:[],
   cursorShape:'arrow',cursorEditable:false,cursorNumeric:false,cursorProbeAt:0,
   remotePath:'',remoteParent:'',remoteEntries:[],remoteSelected:new Set(),receivedReady:[],
-  remotePermissions:{audio:true,microphone:true,full_control:false},keyboardReframeTimers:[],keyboardTarget:null,
-  secureDesktop:false,portableBlocked:false,secureProbeTimers:[],filePicker:null,fileSelectionSocket:null,filePickerSerial:0,fileReturnTimers:[],suppressRemoteKeyboard:false,fileSending:false,captureBlob:null,captureUrl:null,localExport:false,localExportTimer:null,cadPending:false,cadTimer:null,cadDenied:false
+  remotePermissions:{audio:true,microphone:true,files:null,clipboard:false,full_control:false},keyboardReframeTimers:[],keyboardTarget:null,
+  secureDesktop:false,portableBlocked:false,secureProbeTimers:[],filePicker:null,fileSelectionSocket:null,fileSelectionClipboard:false,filePickerSerial:0,fileReturnTimers:[],suppressRemoteKeyboard:false,fileSending:false,captureBlob:null,captureUrl:null,localExport:false,localExportTimer:null,cadPending:false,cadTimer:null,cadDenied:false
 };
 const settings=Object.assign({
   quality:'balanced',savePasswords:false,autoAudio:true,autoMic:true,pointerMode:'mouse'
@@ -239,8 +239,8 @@ function schedulePresence(){
 async function connect(){
   if(state.connecting||state.connected)return;
   const code=cleanId($('#remoteId').value),secret=$('#remotePassword').value;
-  state.filePicker=null;clearFileReturnTimers();state.suppressRemoteKeyboard=false;clearKeyboardViewport();
-  state.remotePermissions={audio:true,microphone:true,full_control:false};state.secureDesktop=false;state.portableBlocked=false;clearSecureProbeTimers();
+  state.filePicker=null;state.fileSending=false;state.fileSelectionSocket=null;state.fileSelectionClipboard=false;clearFileReturnTimers();state.suppressRemoteKeyboard=false;clearKeyboardViewport();
+  state.remotePermissions={audio:true,microphone:true,files:null,clipboard:false,full_control:false};state.secureDesktop=false;state.portableBlocked=false;clearSecureProbeTimers();
   // connect() originates from a real tap, so resume WebAudio here while iOS still
   // considers it a user gesture. The host permission still decides what is sent.
   state.audioEnabled=!!settings.autoAudio;state.micEnabled=!!settings.autoMic;
@@ -313,6 +313,7 @@ function handleMessage(e,code,secret,timeout){
       state.remotePermissions={
         audio:o.audio!==false,
         microphone:o.microphone!==false,
+        files:o.files===true?true:o.files===false?false:null,clipboard:o.clipboard===true,
         full_control:(o.full_control===true||o.elevated===true||o.privileged===true)&&o.full_control!==false&&o.elevated!==false&&o.privileged!==false
       };
       syncAudioFeatures();
@@ -338,6 +339,8 @@ function handleMessage(e,code,secret,timeout){
       if(o.feature==='privileged'){beforeChange=null;state.cadDenied=true;state.cadPending=false;clearTimeout(state.cadTimer)}
       if(o.feature==='audio'||o.feature==='system_audio'){state.remotePermissions.audio=false;stopAudioSources(65);renderAudioButtons()}
       if(o.feature==='microphone'){state.remotePermissions.microphone=false;stopAudioSources(77);renderAudioButtons()}
+      if(o.feature==='clipboard')state.remotePermissions.clipboard=false;
+      if(o.feature==='files')state.remotePermissions.files=false;
       toast(o.message||'Ação bloqueada pelo computador remoto');
     }
     return;
@@ -919,7 +922,7 @@ function renderLists(){
 }
 function disconnect(){
   clearTimeout(state.cadTimer);state.cadPending=false;clearTimeout(state.localExportTimer);state.localExport=false;clearCapture();
-  state.connecting=false;
+  state.connecting=false;state.fileSending=false;state.fileSelectionSocket=null;state.fileSelectionClipboard=false;
   state.filePicker=null;clearFileReturnTimers();state.suppressRemoteKeyboard=false;clearKeyboardViewport();
   cancelPointerSequence();releaseModifiers();
   saveThumbnail(true);
@@ -1235,8 +1238,54 @@ function openNativeKeyboard(mode='text',automatic=false){
   // Quando vem de text_focus do host, tentamos imediatamente; navegadores podem exigir gesto recente.
   input.focus({preventScroll:true});try{input.setSelectionRange(0,0)}catch{}
 }
+// Clipboard access is explicit, scoped to the remote desktop and never polled.
+function clipboardAllowed(files=false){
+  return state.connected&&state.ws?.readyState===1&&state.canAdmin&&state.remotePermissions.clipboard===true&&
+    (!files||state.remotePermissions.files===true)&&inputAllowed()&&!state.secureDesktop&&!state.cadPending&&!state.filePicker&&!state.localExport&&document.visibilityState!=='hidden';
+}
+function sendClipboardText(text,socket=state.ws){
+  if(!clipboardAllowed()||socket!==state.ws)return false;
+  if(typeof text!=='string'||!text.length)return false;
+  if(text.length>262144){toast('Texto muito grande. Copie até 256 mil caracteres por vez.');return false}
+  wsSend({type:'clipboard_text_push',text});
+  toast('Texto enviado para colar no computador remoto.');
+  return true;
+}
+function clearClipboardSheet(){const field=$('#clipboardText');if(field)field.value=''}
+function openClipboardSheet(){
+  if(!clipboardAllowed())return toast('Área de transferência não liberada ou sessão indisponível.');
+  clearClipboardSheet();openSheet('clipboardSheet');
+}
+function pasteLocalEvent(e){
+  const target=e.target,wrap=$('#screenWrap'),native=$('#nativeKeyboardInput');
+  if(!e.isTrusted||!sessionActive()||!(target===wrap||target===native)||!clipboardAllowed()||state.menuOpen||document.querySelectorAll('.sheet:not(.hidden)').length)return;
+  const data=e.clipboardData;if(!data)return;
+  const files=Array.from(data.files||[]);
+  if(!files.length)for(const item of Array.from(data.items||[])){if(item.kind==='file'){const f=item.getAsFile();if(f)files.push(f)}}
+  if(files.length){
+    e.preventDefault();
+    if(!clipboardAllowed(true))return toast('Transferência de arquivos não liberada.');
+    sendFiles(files,true);return;
+  }
+  const value=data.getData('text/plain');
+  if(value){e.preventDefault();sendClipboardText(value)}
+}
+async function readLocalClipboard(){
+  if(!clipboardAllowed())return toast('Área de transferência não liberada ou sessão indisponível.');
+  const socket=state.ws;
+  // readText is invoked synchronously by the explicit button; Safari may ask permission.
+  try{
+    if(!navigator.clipboard?.readText)throw Error('unavailable');
+    const value=await navigator.clipboard.readText();
+    if(socket!==state.ws||!clipboardAllowed()||$('#clipboardSheet').classList.contains('hidden'))return;
+    if(!value){toast('Sem texto disponível. Para arquivos, use Selecionar arquivos.');return}
+    $('#clipboardText').value=value;
+    if(sendClipboardText(value,socket)){clearClipboardSheet();restoreAfterFiles()}
+  }catch{if(socket===state.ws&&clipboardAllowed())toast('Toque no campo, use Colar e depois Enviar texto.')}
+}
 function nativeBeforeInput(e){
   if(state.keyboardComposing)return;
+  if(e.inputType==='insertFromPaste'){e.preventDefault();if(e.isTrusted&&clipboardAllowed()&&!state.menuOpen&&!document.querySelectorAll('.sheet:not(.hidden)').length){const value=e.dataTransfer?.getData('text/plain')||e.data;if(value)sendClipboardText(value)}return}
   if(e.inputType==='insertText'&&e.data){e.preventDefault();typeText(e.data)}
   else if(e.inputType==='deleteContentBackward'){e.preventDefault();tapKey('backspace')}
   else if(e.inputType==='deleteContentForward'){e.preventDefault();tapKey('delete')}
@@ -1328,7 +1377,7 @@ function closeCapture(){clearCapture();restoreAfterFiles()}
 function openEdgeMenu(){cancelPointerSequence();state.menuOpen=true;$('#edgeMenu').classList.remove('hidden');$('#edgeHandle').classList.add('hidden')}
 function closeEdgeMenu(){state.menuOpen=false;$('#edgeMenu')?.classList.add('hidden');$('#quickActionsMenu')?.classList.add('hidden');$('#edgeHandle')?.classList.remove('hidden')}
 function toggleEdgeMenu(){state.menuOpen?closeEdgeMenu():openEdgeMenu()}
-function closeAllSheets(){$$('.sheet').forEach(x=>x.classList.add('hidden'))}
+function closeAllSheets(){clearClipboardSheet();$$('.sheet').forEach(x=>x.classList.add('hidden'))}
 function openSheet(id){closeEdgeMenu();closeAllSheets();$('#'+id).classList.remove('hidden')}
 function releaseModifiers(){
   for(const key of state.modifiers){if(key==='altgr'){sendKey('alt',false);sendKey('ctrl',false)}else sendKey(key,false)}state.modifiers.clear();
@@ -1379,13 +1428,14 @@ function finishFilePicker(id){
   if(!state.filePicker||state.filePicker.id!==id)return false;
   state.filePicker=null;restoreAfterFiles();return true;
 }
-function openPhoneFilePicker(){
-  if(!state.connected||!state.canAdmin)return;
+function openPhoneFilePicker(clipboard=false){
+  if(!state.connected||!state.canAdmin||state.remotePermissions.files===false)return toast('Transferência de arquivos não liberada.');
+  if(clipboard&&!clipboardAllowed(true))return toast('Área de transferência não liberada.');
   if(state.fileSending)return toast('Aguarde o envio atual.');
   const input=$('#fileInput');if(!input)return;
   clearFileReturnTimers();cancelPointerSequence();releaseModifiers();suspendRemoteKeyboardForFiles();
   closeAllSheets();closeEdgeMenu();input.value='';
-  const id=++state.filePickerSerial;state.fileSelectionSocket=state.ws;state.filePicker={id,socket:state.ws};
+  const id=++state.filePickerSerial;state.fileSelectionSocket=state.ws;state.fileSelectionClipboard=clipboard===true;state.filePicker={id,socket:state.ws};
   // Keep this call synchronous with the user's tap (required by iOS).
   try{input.click()}catch{state.fileSelectionSocket=null;finishFilePicker(id);toast('Não foi possível abrir os arquivos.')}
 }
@@ -1457,11 +1507,11 @@ function fileChunk(u){
   }else t.chunks.push(u.slice(5+ml));
 }
 
-async function sendFiles(files){
-  if(!state.canAdmin)return toast('Envio de arquivos bloqueado pelo computador remoto');
+async function sendFiles(files,clipboard=false){
+  if(!state.canAdmin||state.remotePermissions.files===false||(clipboard&&!clipboardAllowed(true)))return toast('Envio de arquivos bloqueado pelo computador remoto');
   files=[...files].filter(Boolean);if(!files.length||state.fileSending)return;
   const socket=state.ws;if(!state.connected||socket?.readyState!==1)return toast('Sessão desconectada.');
-  const active=()=>state.connected&&state.ws===socket&&socket.readyState===1;
+  const active=()=>state.connected&&state.ws===socket&&socket.readyState===1&&state.canAdmin&&state.remotePermissions.files!==false&&(!clipboard||clipboardAllowed(true));
   const waitBuffer=async()=>{
     const deadline=Date.now()+30000;
     while(active()&&socket.bufferedAmount>524288){
@@ -1472,24 +1522,25 @@ async function sendFiles(files){
   };
   state.fileSending=true;toast('Enviando '+files.length+' arquivo(s)…');
   try{
+    const batchId=globalThis.crypto?.randomUUID?.()||Date.now()+'-'+Math.random().toString(16).slice(2);
     for(let pos=0;pos<files.length;pos++){
-      const file=files[pos],id=Date.now()+'-'+Math.random().toString(16).slice(2,10)+'-'+file.name;
-      await waitBuffer();
-      wsSend({type:'file_offer',id,name:file.name,size:file.size,clipboard:false,batch_id:crypto.randomUUID?.()||String(Date.now()),batch_final:pos===files.length-1});
+      const file=files[pos],id=batchId+'-'+pos;
+      await waitBuffer();if(!active())throw Error('Sessão desconectada');
+      wsSend({type:'file_offer',id,name:file.name,size:file.size,clipboard:!!clipboard,batch_id:batchId,batch_final:pos===files.length-1});
       let index=0;
       for(let o=0;o<file.size;o+=262144){
         const chunk=new Uint8Array(await file.slice(o,o+262144).arrayBuffer());
-        await waitBuffer();sendFilePacket(id,index++,false,chunk);
+        await waitBuffer();if(!active())throw Error('Sessão desconectada');sendFilePacket(id,index++,false,chunk);
         // Yield to pointer events and video while reading large files.
         await new Promise(resolve=>setTimeout(resolve,0));
       }
-      await waitBuffer();sendFilePacket(id,index,true,new Uint8Array());
+      await waitBuffer();if(!active())throw Error('Sessão desconectada');sendFilePacket(id,index,true,new Uint8Array());
     }
-    if(active())toast('Envio concluído. Confira Downloads / CHV Remote.');
+    if(active())toast(clipboard?'Arquivos enviados para colar no computador remoto.':'Envio concluído. Confira Downloads / CHV Remote.');
   }catch(err){
     if(active())toast('Não foi possível concluir o envio. Tente novamente.');
   }finally{
-    state.fileSending=false;
+    if(state.ws===socket)state.fileSending=false;
     if(active()){syncKeyboardViewport();requestImmediateFrame('file_send_finished')}
   }
 }
@@ -1546,6 +1597,11 @@ $('#menuFullscreenBtn').onclick=()=>{closeEdgeMenu();toggleFullscreen()};
 $('#menuDisconnectBtn').onclick=disconnect;
 $('#actionCadBtn').onclick=sendCtrlAltDel;$('#actionScreenshotBtn').onclick=captureRemoteScreen;
 $('#captureSaveBtn').onclick=saveCapture;$('#captureCloseBtn').onclick=closeCapture;
+$('#actionClipboardBtn').onclick=openClipboardSheet;
+$('#keyboardClipboardBtn').onclick=openClipboardSheet;
+$('#clipboardReadBtn').onclick=readLocalClipboard;
+$('#clipboardSendBtn').onclick=()=>{if(sendClipboardText($('#clipboardText').value)){clearClipboardSheet();restoreAfterFiles()}};
+$('#clipboardFilesBtn').onclick=()=>openPhoneFilePicker(true);
 $('#actionAudioBtn').onclick=()=>toggleSessionAudio(65,!state.audioEnabled);
 $('#actionMicBtn').onclick=()=>toggleSessionAudio(77,!state.micEnabled);
 document.addEventListener('pointerup',resumeSessionAudio,{capture:true,passive:true});
@@ -1554,6 +1610,7 @@ document.addEventListener('touchend',resumeSessionAudio,{capture:true,passive:tr
 const fileSheetIds=new Set(['fileBrowserSheet','sentFileSheet','receivedFileSheet']);
 function dismissSheet(id){
   if(id==='captureSheet'){closeCapture();return}
+  if(id==='clipboardSheet')clearClipboardSheet();
   if(fileSheetIds.has(id)){if(state.filePicker)finishFilePicker(state.filePicker.id);else restoreAfterFiles()}
   else $('#'+id)?.classList.add('hidden');
 }
@@ -1571,12 +1628,12 @@ $$('[data-chord]').forEach(b=>b.onclick=()=>{chord(b.dataset.chord);$('#ctrlShor
 
 $('#fileInput').onchange=e=>{
   const files=[...e.target.files];e.target.value='';
-  const selectionSocket=state.fileSelectionSocket;state.fileSelectionSocket=null;
+  const selectionSocket=state.fileSelectionSocket,clipboard=state.fileSelectionClipboard;state.fileSelectionSocket=null;state.fileSelectionClipboard=false;
   if(state.filePicker)finishFilePicker(state.filePicker.id);
-  if(files.length&&selectionSocket&&selectionSocket===state.ws&&state.connected)sendFiles(files);
+  if(files.length&&selectionSocket&&selectionSocket===state.ws&&state.connected)sendFiles(files,clipboard);
 };
-$('#fileInput').addEventListener('cancel',()=>{state.fileSelectionSocket=null;if(state.filePicker)finishFilePicker(state.filePicker.id)});
-$('#sendFromPhoneBtn').onclick=openPhoneFilePicker;
+$('#fileInput').addEventListener('cancel',()=>{state.fileSelectionSocket=null;state.fileSelectionClipboard=false;if(state.filePicker)finishFilePicker(state.filePicker.id)});
+$('#sendFromPhoneBtn').onclick=()=>openPhoneFilePicker(false);
 $('#closeSentFileBtn').onclick=()=>dismissSheet('sentFileSheet');
 $('#receiveSelectedBtn').onclick=receiveSelectedFiles;
 $('#remoteUpBtn').onclick=()=>requestRemotePath(state.remoteParent||'');
@@ -1585,6 +1642,7 @@ $('#saveReceivedBtn').onclick=saveReceivedFiles;
 $('#clearReceivedBtn').onclick=()=>{state.receivedReady=[];dismissSheet('receivedFileSheet')};
 const sw=$('#screenWrap');
 sw.addEventListener('keydown',screenKeyDown);
+document.addEventListener('paste',pasteLocalEvent);
 sw.addEventListener('pointerdown',pointerDown,{passive:false});sw.addEventListener('pointermove',pointerMove,{passive:false});sw.addEventListener('pointerup',pointerUp,{passive:false});sw.addEventListener('pointercancel',pointerCancel,{passive:false});sw.addEventListener('lostpointercapture',pointerCancel);window.addEventListener('pointerup',e=>{if(state.pointers.has(e.pointerId)||state.edgeGesture?.id===e.pointerId)pointerUp(e)});window.addEventListener('pointercancel',pointerCancel);sw.addEventListener('wheel',wheel,{passive:false});sw.addEventListener('contextmenu',e=>e.preventDefault());sw.addEventListener('selectstart',e=>e.preventDefault());sw.addEventListener('dragstart',e=>e.preventDefault());
 const sessionActive=()=>$('#sessionView').classList.contains('active');
 const blockIOSNativeGesture=e=>{if(!sessionActive()||state.filePicker)return;if(e.target.closest?.('button,input,textarea,select,.sheet-card'))return;if(e.cancelable)e.preventDefault()};
@@ -1595,7 +1653,7 @@ const blockIOSNativeGesture=e=>{if(!sessionActive()||state.filePicker)return;if(
 document.addEventListener('selectstart',e=>{if(sessionActive()&&!e.target.closest?.('input,textarea'))e.preventDefault()},{capture:true});
 document.addEventListener('contextmenu',e=>{if(sessionActive()&&!e.target.closest?.('input,textarea'))e.preventDefault()},{capture:true});
 document.addEventListener('dragstart',e=>{if(sessionActive())e.preventDefault()},{capture:true});
-document.addEventListener('selectionchange',()=>{if(sessionActive()){const sel=window.getSelection?.();if(sel&&!$('#nativeKeyboardInput').matches(':focus'))try{sel.removeAllRanges()}catch{}}});
+document.addEventListener('selectionchange',()=>{if(sessionActive()){const sel=window.getSelection?.();if(sel&&!$('#nativeKeyboardInput').matches(':focus')&&!$('#clipboardText').matches(':focus'))try{sel.removeAllRanges()}catch{}}});
 const nki=$('#nativeKeyboardInput');nki.addEventListener('beforeinput',nativeBeforeInput);nki.addEventListener('keydown',nativeKeyDown);nki.addEventListener('compositionstart',()=>state.keyboardComposing=true);nki.addEventListener('compositionend',nativeCompositionEnd);
 
 function fullscreenChanged(){
