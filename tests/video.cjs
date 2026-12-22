@@ -61,6 +61,9 @@ async function connect(){
   assert.equal(offers[0].batch_final,false);assert.equal(offers[1].batch_final,true);
   assert.equal(sent.filter(x=>ArrayBuffer.isView(x)&&x[0]===68).length,2);
   assert.equal(state.fileSending,false);
+  const beforePaste=events.length;
+  $('#clipboardRemoteBtn').onclick();
+  assert.deepEqual(events.slice(beforePaste).filter(e=>e.type==='input').map(e=>[e.key,e.down]),[['ctrl',true],['v',true],['v',false],['ctrl',false]]);
   send({type:'permission_state',privileged:true,audio:false,microphone:false,clipboard:false,files:false});
   assert.equal(run("sendClipboardText('blocked')"),false);
   events.length=0;

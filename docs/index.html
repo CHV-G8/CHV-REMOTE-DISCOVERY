@@ -70,7 +70,7 @@
             <select id="pointerMode"><option value="mouse">Mouse</option><option value="touch">Touch Screen</option></select>
           </div>
         </div>
-        <div class="card about"><strong>CHV Remote Web App</strong><p>Versão PWA 3.4.9 • conexão via CHV Relay • teclado e transferências móveis otimizados.</p></div>
+        <div class="card about"><strong>CHV Remote Web App</strong><p>Versão PWA 3.4.10 • conexão via CHV Relay • teclado e transferências móveis otimizados.</p></div>
       </section>
 
       <section id="sessionView" class="view session-view">
@@ -150,7 +150,9 @@
         <textarea id="clipboardText" rows="4" maxlength="262144" autocomplete="off" spellcheck="false" placeholder="Ou toque aqui e use Colar" aria-label="Texto a enviar para a sessão remota"></textarea>
         <button id="clipboardSendBtn" class="sheet-action">Enviar texto</button>
         <button id="clipboardFilesBtn" class="sheet-action">Selecionar arquivos para colar</button>
-        <p class="clipboard-hint">No computador, use Ctrl+V na tela remota. No celular, use Colar texto copiado ou selecione arquivos. O navegador pode não disponibilizar arquivos copiados.</p>
+        <button id="clipboardUploadBtn" class="sheet-action">Enviar arquivos para Downloads</button>
+        <button id="clipboardRemoteBtn" class="sheet-action">Colar no Windows (Ctrl+V)</button>
+        <p class="clipboard-hint">Se o texto ou arquivo for enviado mas não colar, selecione o destino no Windows e use Colar no Windows. Para arquivos do Explorer que o navegador não fornece, selecione o arquivo ou envie para Downloads.</p>
       </div>
     </div>
 
@@ -178,7 +180,7 @@
           <div class="modifier-row">
             <button id="ctrlKeyBtn" data-modifier="ctrl">Ctrl</button><button data-modifier="shift">Shift</button><button data-modifier="alt">Alt</button><button data-modifier="cmd">Win</button><button data-modifier="altgr">Alt Gr</button>
           </div>
-          <div id="ctrlShortcutMenu" class="ctrl-shortcuts hidden"><button data-chord="c">Copiar</button><button data-chord="v" title="Usar a área de transferência do computador remoto">Colar remoto</button><button data-chord="x">Recortar</button></div>
+          <div id="ctrlShortcutMenu" class="ctrl-shortcuts hidden"><button data-chord="c">Copiar</button><button data-chord="v" title="Colar conteúdo do dispositivo">Colar</button><button data-chord="x">Recortar</button></div>
         </div>
       </div>
     </div>
@@ -217,6 +219,6 @@
     </div>
     <div id="toast" class="toast hidden"></div>
   </div>
-  <script src="app.js?v=28.1"></script>
+  <script src="app.js?v=29"></script>
 </body>
 </html>

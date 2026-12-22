@@ -19,7 +19,7 @@ const state={
   cursorShape:'arrow',cursorEditable:false,cursorNumeric:false,cursorProbeAt:0,
   remotePath:'',remoteParent:'',remoteEntries:[],remoteSelected:new Set(),receivedReady:[],
   remotePermissions:{audio:true,microphone:true,files:null,clipboard:false,full_control:false},keyboardReframeTimers:[],keyboardTarget:null,
-  secureDesktop:false,portableBlocked:false,secureProbeTimers:[],filePicker:null,fileSelectionSocket:null,fileSelectionClipboard:false,clipboardRequest:0,filePickerSerial:0,fileReturnTimers:[],suppressRemoteKeyboard:false,fileSending:false,captureBlob:null,captureUrl:null,localExport:false,localExportTimer:null,cadPending:false,cadTimer:null,cadDenied:false
+  secureDesktop:false,portableBlocked:false,secureProbeTimers:[],filePicker:null,fileSelectionSocket:null,fileSelectionClipboard:false,clipboardRequest:0,clipboardKeyTimer:null,filePickerSerial:0,fileReturnTimers:[],suppressRemoteKeyboard:false,fileSending:false,captureBlob:null,captureUrl:null,localExport:false,localExportTimer:null,cadPending:false,cadTimer:null,cadDenied:false
 };
 const settings=Object.assign({
   quality:'balanced',savePasswords:false,autoAudio:true,autoMic:true,pointerMode:'mouse'
@@ -1248,10 +1248,10 @@ function sendClipboardText(text,socket=state.ws){
   if(typeof text!=='string'||!text.length)return false;
   if(text.length>262144){toast('Texto muito grande. Copie até 256 mil caracteres por vez.');return false}
   wsSend({type:'clipboard_text_push',text});
-  toast('Texto enviado para colar no computador remoto.');
+  toast('Texto enviado. Se não colar, use Colar no Windows no menu.');
   return true;
 }
-function clearClipboardSheet(){state.clipboardRequest++;const field=$('#clipboardText');if(field)field.value=''}
+function clearClipboardSheet(){clearTimeout(state.clipboardKeyTimer);state.clipboardRequest++;const field=$('#clipboardText');if(field)field.value=''}
 function openClipboardSheet(){
   if(!clipboardAllowed())return toast('Área de transferência não liberada ou sessão indisponível.');
   clearClipboardSheet();openSheet('clipboardSheet');
@@ -1259,7 +1259,8 @@ function openClipboardSheet(){
 function pasteLocalEvent(e){
   const target=e.target,wrap=$('#screenWrap'),native=$('#nativeKeyboardInput');
   if(!e.isTrusted||!sessionActive()||!(target===wrap||target===native)||!clipboardAllowed()||state.menuOpen||document.querySelectorAll('.sheet:not(.hidden)').length)return;
-  const data=e.clipboardData;if(!data)return;
+  clearTimeout(state.clipboardKeyTimer);
+  const data=e.clipboardData;if(!data){e.preventDefault();openClipboardSheet();return}
   const files=Array.from(data.files||[]);
   if(!files.length)for(const item of Array.from(data.items||[])){if(item.kind==='file'){const f=item.getAsFile();if(f)files.push(f)}}
   if(files.length){
@@ -1268,7 +1269,9 @@ function pasteLocalEvent(e){
     sendFiles(files,true);return;
   }
   const value=data.getData('text/plain');
-  if(value){e.preventDefault();sendClipboardText(value)}
+  const uris=data.getData('text/uri-list');
+  if(/(^|\n)file:\/\//i.test(uris||'')||!value){e.preventDefault();openClipboardSheet();toast('Selecione os arquivos ou cole o texto no campo.');return}
+  e.preventDefault();sendClipboardText(value);
 }
 async function readLocalClipboard(){
   if(!clipboardAllowed())return toast('Área de transferência não liberada ou sessão indisponível.');
@@ -1285,12 +1288,20 @@ async function readLocalClipboard(){
 }
 function nativeBeforeInput(e){
   if(state.keyboardComposing)return;
-  if(e.inputType==='insertFromPaste'){e.preventDefault();if(e.isTrusted&&clipboardAllowed()&&!state.menuOpen&&!document.querySelectorAll('.sheet:not(.hidden)').length){const value=e.dataTransfer?.getData('text/plain')||e.data;if(value)sendClipboardText(value)}return}
+  if(e.inputType==='insertFromPaste'){clearTimeout(state.clipboardKeyTimer);e.preventDefault();if(e.isTrusted&&clipboardAllowed()&&!state.menuOpen&&!document.querySelectorAll('.sheet:not(.hidden)').length){const value=e.dataTransfer?.getData('text/plain')||e.data;if(value)sendClipboardText(value)}return}
   if(e.inputType==='insertText'&&e.data){e.preventDefault();typeText(e.data)}
   else if(e.inputType==='deleteContentBackward'){e.preventDefault();tapKey('backspace')}
   else if(e.inputType==='deleteContentForward'){e.preventDefault();tapKey('delete')}
 }
+function schedulePasteFallback(e){
+  if(!e.isTrusted||e.repeat||e.defaultPrevented||e.isComposing||e.altKey||!(e.ctrlKey||e.metaKey)||String(e.key).toLowerCase()!=='v'||!clipboardAllowed())return;
+  clearTimeout(state.clipboardKeyTimer);const socket=state.ws;
+  // Allow the trusted paste event first (including files). If it never fires,
+  // give the user a visible paste target instead of silently dropping Ctrl+V.
+  state.clipboardKeyTimer=setTimeout(()=>{if(socket===state.ws&&ordinaryViewerReady()&&clipboardAllowed()){openClipboardSheet();toast('Cole no campo ou selecione arquivos.')}},220);
+}
 function nativeKeyDown(e){
+  schedulePasteFallback(e);
   const map={Enter:'enter',Backspace:'backspace',Delete:'delete',Escape:'escape',Tab:'tab',ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down'};
   if(map[e.key]){e.preventDefault();tapKey(map[e.key])}
 }
@@ -1298,6 +1309,7 @@ function nativeKeyDown(e){
 // form fields, the mobile keyboard and IME events keep their native handlers.
 function screenKeyDown(e){
   const wrap=$('#screenWrap');
+  if(e.target===wrap&&document.activeElement===wrap&&ordinaryViewerReady())schedulePasteFallback(e);
   if(e.target!==wrap||document.activeElement!==wrap||e.defaultPrevented||e.isComposing||
      e.ctrlKey||e.altKey||e.metaKey||!ordinaryViewerReady())return;
   if(e.key?.length===1){e.preventDefault();tapKey(e.key);return}
@@ -1511,7 +1523,7 @@ async function sendFiles(files,clipboard=false){
   if(!state.canAdmin||state.remotePermissions.files===false||(clipboard&&!clipboardAllowed(true)))return toast('Envio de arquivos bloqueado pelo computador remoto');
   files=[...files].filter(Boolean);if(!files.length||state.fileSending)return;
   const socket=state.ws;if(!state.connected||socket?.readyState!==1)return toast('Sessão desconectada.');
-  const active=()=>state.connected&&state.ws===socket&&socket.readyState===1&&state.canAdmin&&state.remotePermissions.files!==false&&(!clipboard||clipboardAllowed(true));
+  const active=()=>state.connected&&state.ws===socket&&socket.readyState===1&&state.canAdmin&&state.remotePermissions.files!==false&&(!clipboard||(state.remotePermissions.clipboard===true&&state.remotePermissions.files===true&&!state.secureDesktop&&!state.portableBlocked&&!state.cadPending));
   const waitBuffer=async()=>{
     const deadline=Date.now()+30000;
     while(active()&&socket.bufferedAmount>524288){
@@ -1536,7 +1548,7 @@ async function sendFiles(files,clipboard=false){
       }
       await waitBuffer();if(!active())throw Error('Sessão desconectada');sendFilePacket(id,index,true,new Uint8Array());
     }
-    if(active())toast(clipboard?'Arquivos enviados para colar no computador remoto.':'Envio concluído. Confira Downloads / CHV Remote.');
+    if(active())toast(clipboard?'Arquivos enviados. Se não colarem, use Colar no Windows.':'Envio concluído. Confira Downloads / CHV Remote.');
   }catch(err){
     if(active())toast('Não foi possível concluir o envio. Tente novamente.');
   }finally{
@@ -1602,6 +1614,8 @@ $('#keyboardClipboardBtn').onclick=openClipboardSheet;
 $('#clipboardReadBtn').onclick=readLocalClipboard;
 $('#clipboardSendBtn').onclick=()=>{if(sendClipboardText($('#clipboardText').value)){clearClipboardSheet();restoreAfterFiles()}};
 $('#clipboardFilesBtn').onclick=()=>openPhoneFilePicker(true);
+$('#clipboardUploadBtn').onclick=()=>openPhoneFilePicker(false);
+$('#clipboardRemoteBtn').onclick=()=>{if(!clipboardAllowed())return toast('Área de transferência não liberada.');closeAllSheets();closeEdgeMenu();releaseModifiers();chord('v')};
 $('#actionAudioBtn').onclick=()=>toggleSessionAudio(65,!state.audioEnabled);
 $('#actionMicBtn').onclick=()=>toggleSessionAudio(77,!state.micEnabled);
 document.addEventListener('pointerup',resumeSessionAudio,{capture:true,passive:true});
@@ -1624,13 +1638,17 @@ $$('#specialKeyboard [data-modifier]').forEach(b=>b.onclick=()=>{if(b===ctrlKeyB
 const ctrlKeyBtn=$('#ctrlKeyBtn');
 ctrlKeyBtn.addEventListener('pointerdown',()=>{state.ctrlLong=false;clearTimeout(state.ctrlHoldTimer);state.ctrlHoldTimer=setTimeout(()=>{state.ctrlLong=true;$('#ctrlShortcutMenu').classList.remove('hidden');try{navigator.vibrate?.(15)}catch{}},520)});
 ctrlKeyBtn.addEventListener('pointerup',()=>clearTimeout(state.ctrlHoldTimer));ctrlKeyBtn.addEventListener('pointercancel',()=>clearTimeout(state.ctrlHoldTimer));
-$$('[data-chord]').forEach(b=>b.onclick=()=>{chord(b.dataset.chord);$('#ctrlShortcutMenu').classList.add('hidden')});
+$$('[data-chord]').forEach(b=>b.onclick=()=>{if(b.dataset.chord==='v'){openClipboardSheet()}else chord(b.dataset.chord);$('#ctrlShortcutMenu').classList.add('hidden')});
 
 $('#fileInput').onchange=e=>{
   const files=[...e.target.files];e.target.value='';
   const selectionSocket=state.fileSelectionSocket,clipboard=state.fileSelectionClipboard;state.fileSelectionSocket=null;state.fileSelectionClipboard=false;
   if(state.filePicker)finishFilePicker(state.filePicker.id);
-  if(files.length&&selectionSocket&&selectionSocket===state.ws&&state.connected)sendFiles(files,clipboard);
+  if(files.length&&selectionSocket&&selectionSocket===state.ws&&state.connected){
+    if(clipboard&&document.visibilityState==='hidden'){
+      let tries=0;const resume=()=>{if(selectionSocket!==state.ws||!state.connected)return;if(document.visibilityState!=='hidden'){sendFiles(files,true);return}if(++tries<40)setTimeout(resume,250);else toast('Volte à sessão e selecione os arquivos novamente.')};resume();
+    }else sendFiles(files,clipboard);
+  }
 };
 $('#fileInput').addEventListener('cancel',()=>{state.fileSelectionSocket=null;state.fileSelectionClipboard=false;if(state.filePicker)finishFilePicker(state.filePicker.id)});
 $('#sendFromPhoneBtn').onclick=()=>openPhoneFilePicker(false);
@@ -1643,6 +1661,8 @@ $('#clearReceivedBtn').onclick=()=>{state.receivedReady=[];dismissSheet('receive
 const sw=$('#screenWrap');
 sw.addEventListener('keydown',screenKeyDown);
 document.addEventListener('paste',pasteLocalEvent);
+sw.addEventListener('dragover',e=>{if(e.isTrusted&&ordinaryViewerReady()&&clipboardAllowed(true)&&Array.from(e.dataTransfer?.types||[]).includes('Files')){e.preventDefault();e.dataTransfer.dropEffect='copy'}});
+sw.addEventListener('drop',e=>{if(!e.isTrusted||!ordinaryViewerReady()||!clipboardAllowed(true))return;const files=Array.from(e.dataTransfer?.files||[]);if(files.length){e.preventDefault();sendFiles(files,true)}});
 sw.addEventListener('pointerdown',pointerDown,{passive:false});sw.addEventListener('pointermove',pointerMove,{passive:false});sw.addEventListener('pointerup',pointerUp,{passive:false});sw.addEventListener('pointercancel',pointerCancel,{passive:false});sw.addEventListener('lostpointercapture',pointerCancel);window.addEventListener('pointerup',e=>{if(state.pointers.has(e.pointerId)||state.edgeGesture?.id===e.pointerId)pointerUp(e)});window.addEventListener('pointercancel',pointerCancel);sw.addEventListener('wheel',wheel,{passive:false});sw.addEventListener('contextmenu',e=>e.preventDefault());sw.addEventListener('selectstart',e=>e.preventDefault());sw.addEventListener('dragstart',e=>e.preventDefault());
 const sessionActive=()=>$('#sessionView').classList.contains('active');
 const blockIOSNativeGesture=e=>{if(!sessionActive()||state.filePicker)return;if(e.target.closest?.('button,input,textarea,select,.sheet-card'))return;if(e.cancelable)e.preventDefault()};
