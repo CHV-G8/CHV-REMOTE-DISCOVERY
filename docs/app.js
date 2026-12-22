@@ -19,7 +19,7 @@ const state={
   cursorShape:'arrow',cursorEditable:false,cursorNumeric:false,cursorProbeAt:0,
   remotePath:'',remoteParent:'',remoteEntries:[],remoteSelected:new Set(),receivedReady:[],
   remotePermissions:{audio:true,microphone:true,files:null,clipboard:false,full_control:false},keyboardReframeTimers:[],keyboardTarget:null,
-  secureDesktop:false,portableBlocked:false,secureProbeTimers:[],filePicker:null,fileSelectionSocket:null,fileSelectionClipboard:false,clipboardRequest:0,clipboardKeyTimer:null,nativePasteAnchor:null,filePickerSerial:0,fileReturnTimers:[],suppressRemoteKeyboard:false,fileSending:false,captureBlob:null,captureUrl:null,localExport:false,localExportTimer:null,cadPending:false,cadTimer:null,cadDenied:false
+  secureDesktop:false,portableBlocked:false,secureProbeTimers:[],filePicker:null,fileSelectionSocket:null,fileSelectionClipboard:false,clipboardRequest:0,clipboardKeyTimer:null,nativePasteAnchor:null,remoteSelection:null,twoFingerRight:null,remoteMenuPending:false,filePickerSerial:0,fileReturnTimers:[],suppressRemoteKeyboard:false,fileSending:false,captureBlob:null,captureUrl:null,localExport:false,localExportTimer:null,cadPending:false,cadTimer:null,cadDenied:false
 };
 const settings=Object.assign({
   quality:'balanced',savePasswords:false,autoAudio:true,autoMic:true,pointerMode:'mouse'
@@ -239,7 +239,7 @@ function schedulePresence(){
 async function connect(){
   if(state.connecting||state.connected)return;
   const code=cleanId($('#remoteId').value),secret=$('#remotePassword').value;
-  state.filePicker=null;state.fileSending=false;state.fileSelectionSocket=null;state.fileSelectionClipboard=false;clearFileReturnTimers();state.suppressRemoteKeyboard=false;clearKeyboardViewport();
+  state.filePicker=null;state.fileSending=false;state.fileSelectionSocket=null;state.fileSelectionClipboard=false;state.remoteSelection=null;state.twoFingerRight=null;state.remoteMenuPending=false;clearFileReturnTimers();state.suppressRemoteKeyboard=false;clearKeyboardViewport();
   state.remotePermissions={audio:true,microphone:true,files:null,clipboard:false,full_control:false};state.secureDesktop=false;state.portableBlocked=false;clearSecureProbeTimers();
   // connect() originates from a real tap, so resume WebAudio here while iOS still
   // considers it a user gesture. The host permission still decides what is sent.
@@ -676,7 +676,7 @@ function scheduleKeyboardReframe(){
   },ms));
 }
 function openKeyboardForCursor(numeric=false,force=false){
-  if(!state.connected||state.portableBlocked||state.filePicker||state.suppressRemoteKeyboard)return false;
+  if(!state.connected||state.portableBlocked||state.filePicker||state.suppressRemoteKeyboard||state.remoteSelection||state.remoteMenuPending)return false;
   const likely=force||state.cursorEditable||state.cursorShape==='ibeam';
   if(!likely)return false;
   clearTimeout(state.focusProbeTimer);state.keyboardProbeArmed=true;
@@ -703,7 +703,7 @@ function probeTextFocus(p,alreadyOpened=false){
   wsSend({type:'text_focus_probe',x:p.x,y:p.y});
 }
 function resolveTextFocus(editable,numeric=false){
-  if(videoPaused||state.filePicker||state.suppressRemoteKeyboard||state.pointers.size||state.dragging||state.pinchActive)return;
+  if(videoPaused||state.filePicker||state.suppressRemoteKeyboard||state.remoteSelection||state.remoteMenuPending||state.pointers.size||state.dragging||state.pinchActive)return;
   clearTimeout(state.focusProbeTimer);
   const input=$('#nativeKeyboardInput');
   if(!editable){state.keyboardProbeArmed=false;state.keyboardTarget=null;state.nativePasteAnchor=null;if(state.cursorShape==='ibeam')applyCursorState({shape:'arrow',editable:false});try{input.blur()}catch{};return}
@@ -1015,7 +1015,27 @@ function clearMouseDragArm(){clearTimeout(state.mouseDragArmTimer);state.mouseDr
 // Mobile text-field hold is a request for the browser's native Paste authorization.
 // Never read during the timer: WebKit requires a trusted user gesture.
 function mobileTextPasteHold(){
-  return touchClipboardDevice()&&(state.cursorEditable||state.cursorShape==='ibeam');
+  return touchClipboardDevice()&&!state.remoteSelection&&!state.remoteMenuPending&&(state.cursorEditable||state.cursorShape==='ibeam');
+}
+function suppressNativeForSelection(){
+  state.suppressRemoteKeyboard=true;state.nativePasteAnchor=null;
+  clearTimeout(state.focusProbeTimer);state.keyboardProbeArmed=false;
+  clearKeyboardReframeTimers();
+  const input=$('#nativeKeyboardInput');try{input.blur()}catch{}
+  syncNativePasteTarget();
+}
+function rememberRemoteSelection(ptr,end){
+  if(!touchClipboardDevice()||!ptr.textCandidate)return;
+  const start=ptr.remoteStart||end;
+  state.remoteSelection={x:(start.x+end.x)/2,y:(start.y+end.y)/2};
+  suppressNativeForSelection();
+}
+function showWindowsContext(target){
+  if(!ordinaryViewerReady())return;
+  state.remoteMenuPending=true;state.remoteSelection=null;
+  suppressNativeForSelection();
+  clickAt(target,'right');
+  toast('Menu do Windows');
 }
 function finishMobilePasteHold(e,target){
   if(!e.isTrusted||e.pointerType!=='touch'||!touchClipboardDevice())return false;
@@ -1047,7 +1067,7 @@ function startLongPress(p){
     if(mobileTextPasteHold()&&!ptr.physical){
       // Delay until finger release; no remote right-click and no clipboard access here.
       ptr.nativePasteTarget={...target};
-    }else{clickAt(target,'right');toast('Clique direito')}
+    }else if(touchClipboardDevice()){showWindowsContext(state.remoteSelection||target)}else{clickAt(target,'right');toast('Clique direito')}
     try{navigator.vibrate?.(18)}catch{};
   },620);
 }
@@ -1062,13 +1082,13 @@ function resetGestureFlags(){
 }
 function cancelPointerSequence(){
   const ids=[...state.pointers.keys()],edgeId=state.edgeGesture?.id;
-  state.pointers.clear();state.gesture=null;state.pinchActive=false;state.edgeGesture=null;
+  state.pointers.clear();state.gesture=null;state.pinchActive=false;state.edgeGesture=null;state.twoFingerRight=null;
   state.lastTapAt=0;state.lastTapPos=null;resetGestureFlags();
   const wrap=$('#screenWrap');
   for(const id of [...ids,edgeId])if(id!=null)try{if(wrap.hasPointerCapture?.(id))wrap.releasePointerCapture(id)}catch{}
 }
 function leaveViewer(){
-  cancelLocalPaste();discardMouseMove();state.nativePasteAnchor=null;
+  cancelLocalPaste();discardMouseMove();state.nativePasteAnchor=null;state.remoteSelection=null;state.remoteMenuPending=false;
   const focused=document.activeElement;
   if(focused===$('#screenWrap')||focused===$('#nativeKeyboardInput'))focused.blur();
   cancelPointerSequence();releaseModifiers();syncNativePasteTarget();
@@ -1126,10 +1146,17 @@ function pointerDown(e){
   if(!state.pointers.size){resetGestureFlags();state.pinchActive=false;state.gesture=null}
   clearKeyboardReframeTimers();
   const now=performance.now(),physical=e.pointerType==='mouse';
-  state.pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,time:now,physical,button:e.button===2?'right':'left'});
+  state.pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,time:now,physical,button:e.button===2?'right':'left',textCandidate:state.cursorEditable||state.cursorShape==='ibeam',remoteStart:settings.pointerMode==='mouse'?{...state.cursor}:normalizedPoint(e.clientX,e.clientY)});
   if(state.pointers.size>=2){
     resetGestureFlags();state.lastTapAt=0;state.lastTapPos=null;state.pinchActive=true;
-    if(state.pointers.size===2)state.gesture=pinchSnapshot();return;
+    if(state.pointers.size===2){
+      state.gesture=pinchSnapshot();
+      const ps=[...state.pointers.values()];
+      if(touchClipboardDevice()&&ps.every(p=>!p.physical)&&Math.abs(ps[0].time-ps[1].time)<180){
+        state.twoFingerRight={at:now,target:state.remoteSelection||(settings.pointerMode==='mouse'?{...state.cursor}:ps[0].remoteStart),valid:true};
+      }else state.twoFingerRight=null;
+    }else state.twoFingerRight=null;
+    return;
   }
   if(physical){
     if(ordinaryViewerReady()){
@@ -1170,7 +1197,11 @@ function pointerMove(e){
     return;
   }
   e.preventDefault();const prev={x:ptr.x,y:ptr.y};ptr.x=e.clientX;ptr.y=e.clientY;
-  if(state.pinchActive){if(state.pointers.size>=2)handlePinch();return}
+  if(state.pinchActive){
+    if(state.twoFingerRight&&Math.hypot(ptr.x-ptr.startX,ptr.y-ptr.startY)>8)state.twoFingerRight.valid=false;
+    if(state.pointers.size>=2&&(!state.twoFingerRight||!state.twoFingerRight.valid))handlePinch();
+    return;
+  }
   const dx=e.clientX-prev.x,dy=e.clientY-prev.y;
   if(Math.hypot(e.clientX-ptr.startX,e.clientY-ptr.startY)>6){state.moved=true;clearLongPress();if(!state.mouseDragArmed)clearMouseDragArm()}
   if(ptr.physical){
@@ -1199,8 +1230,10 @@ function pointerUp(e){
   e.preventDefault();clearLongPress();clearMouseDragArm();
   state.pointers.delete(e.pointerId);
   if(state.pinchActive){
-    if(state.pointers.size===0){state.pinchActive=false;state.gesture=null;resetGestureFlags()}
-    else if(state.pointers.size===2)state.gesture=pinchSnapshot();
+    if(state.pointers.size===0){
+      const right=state.twoFingerRight;state.twoFingerRight=null;state.pinchActive=false;state.gesture=null;resetGestureFlags();
+      if(right?.valid&&e.isTrusted&&performance.now()-right.at<350)showWindowsContext(right.target);
+    }else if(state.pointers.size===2)state.gesture=pinchSnapshot();
     return;
   }
   if(state.longPressFired){
@@ -1216,10 +1249,13 @@ function pointerUp(e){
   if(settings.pointerMode==='mouse'){
     if(state.dragging){
       sendMouse('up',state.cursor,{button:'left',buttons:0});postInputRefresh(state.doubleTapDrag?'double_drag':'drag');
-      if(!state.moved&&state.doubleTapDrag)probeTextFocus(state.cursor);
+      if(ptr.textCandidate&&(state.moved||state.doubleTapDrag))rememberRemoteSelection(ptr,state.cursor);
+      else if(!state.moved&&state.doubleTapDrag)probeTextFocus(state.cursor);
       state.lastTapAt=0;state.lastTapPos=null;
     }else if(!state.moved){
+      const choosingMenu=state.remoteMenuPending;state.remoteSelection=null;state.remoteMenuPending=false;
       clickAt(state.cursor,'left');state.keyboardTarget={...state.cursor};
+      if(choosingMenu){suppressNativeForSelection();resetGestureFlags();state.lastTapAt=0;state.lastTapPos=null;return}
       if(touchClipboardDevice())state.nativePasteAnchor={x:e.clientX,y:e.clientY};
       const keyboardOpened=(document.activeElement===$('#nativeKeyboardInput'))||openKeyboardForCursor(state.cursorNumeric);
       probeTextFocus(state.cursor,keyboardOpened);
@@ -1227,8 +1263,8 @@ function pointerUp(e){
     }else{state.lastTapAt=0;state.lastTapPos=null}
   }else{
     const point=normalizedPoint(e.clientX,e.clientY);
-    if(state.dragging){sendMouse('move',point,{button:'left',buttons:1});sendMouse('up',point,{button:'left',buttons:0});postInputRefresh('touch_drag')}
-    else if(!state.moved){clickAt(point,'left');state.keyboardTarget={...point};if(touchClipboardDevice())state.nativePasteAnchor={x:e.clientX,y:e.clientY};const keyboardOpened=openKeyboardForCursor(state.cursorNumeric);probeTextFocus(point,keyboardOpened)}
+    if(state.dragging){sendMouse('move',point,{button:'left',buttons:1});sendMouse('up',point,{button:'left',buttons:0});postInputRefresh('touch_drag');if(state.moved)rememberRemoteSelection(ptr,point)}
+    else if(!state.moved){const choosingMenu=state.remoteMenuPending;state.remoteSelection=null;state.remoteMenuPending=false;clickAt(point,'left');state.keyboardTarget={...point};if(choosingMenu){suppressNativeForSelection();resetGestureFlags();return}if(touchClipboardDevice())state.nativePasteAnchor={x:e.clientX,y:e.clientY};const keyboardOpened=openKeyboardForCursor(state.cursorNumeric);probeTextFocus(point,keyboardOpened)}
   }
   resetGestureFlags();
 }
@@ -1296,7 +1332,7 @@ function syncNativePasteTarget(){
   const input=$('#nativeKeyboardInput');
   if(!input)return;
   const ready=touchClipboardDevice()&&document.activeElement===input&&
-    !state.suppressRemoteKeyboard&&directPasteReady();
+    !state.suppressRemoteKeyboard&&!state.remoteSelection&&!state.remoteMenuPending&&directPasteReady();
   input.classList.toggle('native-paste-ready',ready);
   if(!ready){input.style.removeProperty('left');input.style.removeProperty('top');return}
   const wrap=$('#screenWrap'),r=wrap.getBoundingClientRect(),f=fitImageBase(),p=state.keyboardTarget||state.cursor;
