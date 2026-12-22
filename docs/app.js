@@ -1217,7 +1217,8 @@ function desktopClipboardCommand(e,action){
   closeDesktopClipboardMenu();
   if(action==='windows'){showWindowsContext(target.point);return}
   if(action==='copy'){
-    // Do not click the target or replace the remote selection before copying.
+    // Restore desktop keyboard focus without clicking the remote selection.
+    if(!target.mobile){const input=$('#nativeKeyboardInput');input.value='';input.setAttribute('inputmode','none');try{input.focus({preventScroll:true})}catch{}}
     requestRemoteCopy(e);return;
   }
   if(action==='paste'){
