@@ -1189,10 +1189,14 @@ function resolveClipboardMenu(reply){
   clearTimeout(req.timer);pendingContext=null;
   if(req.socket!==state.ws||!ordinaryViewerReady())return;
   const {target,mobile,at}=req;
-  const menu=$('#desktopClipboardMenu'),copy=reply.copy===true,paste=reply.paste===true;
+  const menu=$('#desktopClipboardMenu'),paste=reply.paste===true;
+  // Editable controls may report paste support but miss the current selection.
+  // Offer an explicit copy attempt there; the host still enforces clipboard permissions.
+  const copy=reply.copy===true||paste;
+  const selected=reply.copy===true||!!state.remoteSelection;
   if(!menu||!directPasteReady()||(!copy&&!paste)){showWindowsContext(target);return}
   if(mobile)suppressNativeForSelection();
-  state.desktopClipboardTarget={socket:state.ws,point:target,anchor:at,mobile,selected:copy,copy,paste};
+  state.desktopClipboardTarget={socket:state.ws,point:target,anchor:at,mobile,selected,copy,paste};
   for(const button of menu.querySelectorAll('[data-desktop-clipboard]')){
     const name=button.dataset.desktopClipboard;
     const visible=name==='windows'||(name==='copy'&&copy)||(name==='paste'&&paste);
@@ -2058,7 +2062,7 @@ window.addEventListener('blur',()=>{
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')leaveViewer();else {resumeSessionAudio();checkVideo();scheduleFilePickerReturn()}});
 window.addEventListener('pagehide',e=>{cancelPointerSequence();releaseModifiers();if(e.persisted||state.filePicker||state.localExport)return;try{state.ws?.close()}catch{}});
 window.addEventListener('pageshow',()=>{checkVideo();if(state.localExport)endLocalExport()});
-if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js?v=47',{updateViaCache:'none'}).then(reg=>reg.update()).catch(()=>{}));
+if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js?v=48',{updateViaCache:'none'}).then(reg=>reg.update()).catch(()=>{}));
 if(store.get('hideInstall',false))$('#installCard').style.display='none';
 
 renderLists();applyPointerMode(settings.pointerMode);renderCurrentPcStatus();updateConnectButton();
