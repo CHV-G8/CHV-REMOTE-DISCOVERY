@@ -1,8 +1,8 @@
 {
   "schema": 3,
   "service": "chv-relay",
-  "status": "online",
-  "url": "wss://fwd-attend-variations-jungle.trycloudflare.com",
-  "updated_at": 1798031189,
-  "expires_at": 1798034789
+  "status": "offline",
+  "url": null,
+  "updated_at": 1798032131,
+  "expires_at": 1798035731
 }
