@@ -1,8 +1,8 @@
 {
   "schema": 3,
   "service": "chv-relay",
-  "status": "offline",
-  "url": null,
-  "updated_at": 1798294348,
-  "expires_at": 1798297948
+  "status": "online",
+  "url": "wss://portfolio-dropped-affairs-repairs.trycloudflare.com",
+  "updated_at": 1798294416,
+  "expires_at": 1798298016
 }
