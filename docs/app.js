@@ -241,8 +241,79 @@ function schedulePresence(){
   schedulePresence._t=setTimeout(()=>refreshPresence(),350);
 }
 
+// A temporary reconnect window allows an authenticated host to resume after
+// Windows sign-out. Reuse the active session secret in memory only.
+let sessionRetry=null;
+function clearSessionRetry(){
+  const retry=sessionRetry;sessionRetry=null;
+  if(!retry)return;
+  clearTimeout(retry.timer);clearTimeout(retry.deadlineTimer);retry.secret='';
+}
+function closeRetrySocket(ws){
+  if(state.ws===ws)state.ws=null;
+  try{ws?.close()}catch{}
+}
+function stopRetryWithMessage(retry,message){
+  if(sessionRetry!==retry)return;
+  const ws=state.ws;clearSessionRetry();closeRetrySocket(ws);
+  state.onlineCodes.delete(retry.code);failed(message);
+}
+function queueSessionRetry(retry,delay=1000){
+  if(sessionRetry!==retry)return;
+  clearTimeout(retry.timer);
+  if(Date.now()>=retry.until){stopRetryWithMessage(retry,'Não foi possível reconectar ao computador.');return}
+  retry.timer=setTimeout(async()=>{
+    retry.timer=null;
+    if(sessionRetry!==retry)return;
+    if(Date.now()>=retry.until){stopRetryWithMessage(retry,'Não foi possível reconectar ao computador.');return}
+    try{
+      const url=state.relay||await readRelayConfig();
+      if(sessionRetry!==retry)return;
+      openControlSocket(url,retry.code,retry.secret,retry);
+    }catch{
+      if(sessionRetry===retry)queueSessionRetry(retry,1500);
+    }
+  },delay);
+}
+function beginSessionRetry(code,secret){
+  if(sessionRetry||!state.connected)return;
+  const retry={code,secret,until:Date.now()+45000,timer:null,deadlineTimer:null};
+  sessionRetry=retry;
+  const old=state.ws;state.ws=null;state.connected=false;state.connecting=true;
+  cancelPointerSequence();releaseModifiers();state.fileSending=false;state.filePicker=null;state.fileSelectionSocket=null;state.fileSelectionClipboard=false;
+  clearFileReturnTimers();state.suppressRemoteKeyboard=false;clearKeyboardViewport();
+  state.remoteSelection=null;state.remoteMenuPending=false;state.canAdmin=false;
+  state.remotePermissions={audio:false,microphone:false,files:false,clipboard:false,full_control:false};
+  state.secureDesktop=true;state.portableBlocked=false;
+  resetVideo();waitForVideo('Reconectando ao computador…');setStatus('Reconectando ao computador…');
+  updateConnectButton();try{old?.close()}catch{}
+  retry.deadlineTimer=setTimeout(()=>stopRetryWithMessage(retry,'O computador não voltou a ficar disponível. Conecte novamente.'),45000);
+  queueSessionRetry(retry);
+}
+function openControlSocket(url,code,secret,retry=null){
+  const ws=new WebSocket(url);state.ws=ws;ws.binaryType='arraybuffer';
+  const timeout=setTimeout(()=>{
+    if(state.ws!==ws||state.connected)return;
+    closeRetrySocket(ws);
+    if(retry&&sessionRetry===retry)queueSessionRetry(retry,1500);
+    else failed('Tempo de conexão esgotado');
+  },retry?8000:18000);
+  ws.onopen=()=>{if(ws===state.ws)wsSend({type:'hello',role:'control',code,secret})};
+  ws.onmessage=e=>{if(ws===state.ws)handleMessage(e,code,secret,timeout)};
+  ws.onerror=()=>{if(ws===state.ws&&!state.connected&&!retry)failed('Falha ao conectar ao servidor')};
+  ws.onclose=()=>{
+    clearTimeout(timeout);
+    if(state.ws!==ws)return;
+    state.ws=null;
+    if(retry&&sessionRetry===retry){queueSessionRetry(retry,1500);return}
+    if(state.connecting&&!state.connected){failed('Conexão encerrada antes de receber a tela.');return}
+    if(state.connected){beginSessionRetry(code,secret);return}
+    state.connecting=false;updateConnectButton();
+  };
+}
 async function connect(){
   if(state.connecting||state.connected)return;
+  clearSessionRetry();
   const code=cleanId($('#remoteId').value),secret=$('#remotePassword').value;
   state.filePicker=null;state.fileSending=false;state.fileSelectionSocket=null;state.fileSelectionClipboard=false;state.remoteSelection=null;state.remoteMenuPending=false;clearFileReturnTimers();state.suppressRemoteKeyboard=false;clearKeyboardViewport();
   state.remotePermissions={audio:true,microphone:true,files:null,clipboard:false,full_control:false};state.secureDesktop=false;state.portableBlocked=false;clearSecureProbeTimers();
@@ -260,23 +331,7 @@ async function connect(){
   showView('sessionView');$('#sessionTitle').textContent='ID '+code;resetViewTransform();
   try{
     const url=state.relay||await readRelayConfig();
-    const ws=new WebSocket(url);state.ws=ws;ws.binaryType='arraybuffer';
-    const timeout=setTimeout(()=>{if(state.ws===ws&&!state.connected){try{ws.close()}catch{};failed('Tempo de conexão esgotado')}},18000);
-    ws.onopen=()=>{if(ws===state.ws)wsSend({type:'hello',role:'control',code,secret})};
-    ws.onmessage=e=>{if(ws===state.ws)handleMessage(e,code,secret,timeout)};
-    ws.onerror=()=>{if(ws===state.ws&&!state.connected)failed('Falha ao conectar ao servidor')};
-    ws.onclose=()=>{
-      clearTimeout(timeout);
-      if(state.ws!==ws)return;
-      state.ws=null;
-      if(state.connecting&&!state.connected){failed('Conexão encerrada antes de receber a tela.');return}
-      state.connecting=false;
-      if(state.connected){
-        cancelPointerSequence();state.connected=false;resetVideo();state.onlineCodes.delete(code);toast('Computador desconectado');
-        showView('homeView');renderLists();renderCurrentPcStatus();
-      }
-      updateConnectButton();
-    };
+    openControlSocket(url,code,secret);
   }catch(e){failed(e.message||'Falha na conexão')}
 }
 function failed(msg){
@@ -290,12 +345,16 @@ function handleMessage(e,code,secret,timeout){
     if(o.type==='pending_approval'){setStatus('Aguardando aprovação no computador…');return}
     if(o.type==='error'){
       clearTimeout(timeout);
+      if(o.code==='host_offline'&&sessionRetry){
+        const retry=sessionRetry,ws=state.ws;closeRetrySocket(ws);queueSessionRetry(retry,1500);return;
+      }
+      clearSessionRetry();
       const m=o.code==='bad_password'?'Senha incorreta':o.code==='host_offline'?'Computador offline':o.message||'Conexão recusada';
       if(o.code==='host_offline')state.onlineCodes.delete(code);
       failed(m);try{state.ws.close()}catch{};return;
     }
     if(o.type==='ready'&&o.paired){
-      clearTimeout(timeout);state.connected=true;state.connecting=false;watchVideo();
+      clearTimeout(timeout);clearSessionRetry();state.connected=true;state.connecting=false;watchVideo();
       state.canAdmin=((o.access_level||o.access||'admin')+'').toLowerCase()!=='basic';
       state.onlineCodes.add(code);setStatus('Conectado');state.currentCode=code;
       sendAdaptiveStreamProfile('connect');setTimeout(requestSharpFrame,160);
@@ -305,7 +364,7 @@ function handleMessage(e,code,secret,timeout){
       return;
     }
     if(o.type==='peer_status'&&(o.connected===false||o.online===false)){
-      state.onlineCodes.delete(code);toast('Computador remoto desconectou');disconnect();return;
+      state.onlineCodes.delete(code);beginSessionRetry(code,secret);return;
     }
     if(['text_focus','editable_focus','input_focus'].includes(o.type)){
       // Desktop hover shape is authoritative from cursor_state, not text focus.
@@ -948,6 +1007,7 @@ function renderLists(){
   else{fav.className='list';for(const f of favorites)fav.appendChild(listItem(f,'favorite'))}
 }
 function disconnect(){
+  clearSessionRetry();
   clearTimeout(state.cadTimer);state.cadPending=false;clearTimeout(state.localExportTimer);state.localExport=false;clearCapture();
   state.connecting=false;state.fileSending=false;state.fileSelectionSocket=null;state.fileSelectionClipboard=false;
   state.filePicker=null;clearFileReturnTimers();state.suppressRemoteKeyboard=false;clearKeyboardViewport();
@@ -2062,7 +2122,7 @@ window.addEventListener('blur',()=>{
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')leaveViewer();else {resumeSessionAudio();checkVideo();scheduleFilePickerReturn()}});
 window.addEventListener('pagehide',e=>{cancelPointerSequence();releaseModifiers();if(e.persisted||state.filePicker||state.localExport)return;try{state.ws?.close()}catch{}});
 window.addEventListener('pageshow',()=>{checkVideo();if(state.localExport)endLocalExport()});
-if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js?v=48',{updateViaCache:'none'}).then(reg=>reg.update()).catch(()=>{}));
+if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js?v=481',{updateViaCache:'none'}).then(reg=>reg.update()).catch(()=>{}));
 if(store.get('hideInstall',false))$('#installCard').style.display='none';
 
 renderLists();applyPointerMode(settings.pointerMode);renderCurrentPcStatus();updateConnectButton();
