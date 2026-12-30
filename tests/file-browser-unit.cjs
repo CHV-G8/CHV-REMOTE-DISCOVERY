@@ -32,6 +32,6 @@ assert.match(js,/\$\('#sendFromPhoneBtn'\)\.onclick=\(\)=>openPhoneFilePicker\(f
 assert.match(css,/#fileBrowserSheet \.remote-file-list\{[\s\S]*?min-height:0;[\s\S]*?overflow-y:auto;[\s\S]*?touch-action:pan-y;/);
 assert.match(css,/#fileBrowserSheet \.file-browser-actions\{[\s\S]*?position:sticky;[\s\S]*?bottom:0;/);
 assert.match(css,/@media\(orientation:landscape\) and \(max-height:520px\)/);
-assert.ok(html.includes('app.css?v=48.4')&&html.includes('app.js?v=48.4'));
-assert.ok(sw.includes('app.css?v=48.4')&&sw.includes('app.js?v=48.4'));
+assert.ok(html.includes('app.css?v=48.5')&&html.includes('app.js?v=48.5'));
+assert.ok(sw.includes('app.css?v=48.5')&&sw.includes('app.js?v=48.5'));
 console.log('OK: iPhone, Android, tablet, PC, emoji e gerenciador adaptável.');
