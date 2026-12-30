@@ -34,6 +34,8 @@ const info=(ids,selected)=>send({type:'display_info',monitors:ids.map(index=>({i
 const timeout=()=>{const t=[...timeouts.values()].find(t=>t.ms===6000);assert(t,'timeout da troca ausente');t.fn()};
 (async()=>{
   assert.match(html,/id="edgeHandle"[\s\S]*?id="monitorSwitchBtn"[\s\S]*?id="edgeMenu"/);
+  assert.match(html,/<span class="monitor-symbol"[\s\S]*?<svg[\s\S]*?<rect[\s\S]*?<span id="monitorNumber" class="monitor-number"><\/span>/);
+  assert.match(css,/\.monitor-number\{position:absolute;[^}]*justify-content:center/);
   assert.match(css,/\.monitor-switch\{[^}]*bottom:max\(6px,calc\(28% - 49px\)\)/);
   assert.match(css,/\.session-view\.immersive \.monitor-switch\{/);
   assert(!visible());
