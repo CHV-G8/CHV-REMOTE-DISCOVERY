@@ -11,26 +11,27 @@ const sw=fs.readFileSync(path.join(docs,'sw.js'),'utf8');
 const functionText=js.match(/function localFileSourceLabel\(device\)\{[\s\S]*?\n\}/)[0];
 const context={};vm.runInNewContext(functionText,context);const label=context.localFileSourceLabel;
 const cases=[
-  [{userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)',platform:'iPhone',maxTouchPoints:5},'↥ Enviar do celular'],
-  [{userAgent:'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 Mobile Safari/537.36',platform:'Linux aarch64'},'↥ Enviar do celular'],
-  [{userAgent:'Mozilla/5.0 (Linux; Android 14; Pixel 7)',userAgentData:{platform:'Android',mobile:true}},'↥ Enviar do celular'],
-  [{userAgent:'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)',platform:'iPad',maxTouchPoints:5},'↥ Enviar do seu tablet'],
-  [{userAgent:'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15)',platform:'MacIntel',maxTouchPoints:5},'↥ Enviar do seu tablet'],
-  [{userAgent:'Mozilla/5.0 (Linux; Android 14; SM-X700) AppleWebKit/537.36 Safari/537.36',platform:'Linux aarch64'},'↥ Enviar do seu tablet'],
-  [{userAgent:'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',platform:'Win32',maxTouchPoints:10},'↥ Enviar do seu PC'],
-  [{userAgent:'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15)',platform:'MacIntel',maxTouchPoints:0},'↥ Enviar do seu PC'],
-  [{userAgent:'Mozilla/5.0 (X11; Linux x86_64)',platform:'Linux x86_64'},'↥ Enviar do seu PC'],
-  [{userAgent:'Mozilla/5.0 (X11; CrOS x86_64 12345.0.0)'},'↥ Enviar do seu PC'],
-  [{userAgent:'Unknown browser'},'↥ Enviar deste dispositivo'],
-  [{},'↥ Enviar deste dispositivo']
+  [{userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)',platform:'iPhone',maxTouchPoints:5},'📲 Enviar do meu iPhone'],
+  [{userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) CriOS/120.0 Mobile Safari/604.1',platform:'iPhone'},'📲 Enviar do meu iPhone'],
+  [{userAgent:'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 Mobile Safari/537.36',platform:'Linux aarch64'},'📲 Enviar do meu Celular'],
+  [{userAgent:'Mozilla/5.0 (Linux; Android 14; Pixel 7)',userAgentData:{platform:'Android',mobile:true}},'📲 Enviar do meu Celular'],
+  [{userAgent:'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)',platform:'iPad',maxTouchPoints:5},'📲 Enviar do seu tablet'],
+  [{userAgent:'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15)',platform:'MacIntel',maxTouchPoints:5},'📲 Enviar do seu tablet'],
+  [{userAgent:'Mozilla/5.0 (Linux; Android 14; SM-X700) AppleWebKit/537.36 Safari/537.36',platform:'Linux aarch64'},'📲 Enviar do seu tablet'],
+  [{userAgent:'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',platform:'Win32',maxTouchPoints:10},'📲 Enviar do seu PC'],
+  [{userAgent:'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15)',platform:'MacIntel',maxTouchPoints:0},'📲 Enviar do seu PC'],
+  [{userAgent:'Mozilla/5.0 (X11; Linux x86_64)',platform:'Linux x86_64'},'📲 Enviar do seu PC'],
+  [{userAgent:'Mozilla/5.0 (X11; CrOS x86_64 12345.0.0)'},'📲 Enviar do seu PC'],
+  [{userAgent:'Unknown browser'},'📲 Enviar deste dispositivo'],
+  [{},'📲 Enviar deste dispositivo']
 ];
 for(const [device,expected] of cases)assert.equal(label(device),expected,JSON.stringify(device));
-assert.match(html,/<button id="sendFromPhoneBtn"[^>]*>↥ Enviar deste dispositivo<\/button>/);
+assert.match(html,/<button id="sendFromPhoneBtn"[^>]*>📲 Enviar deste dispositivo<\/button>/);
 assert.match(js,/\$\('#sendFromPhoneBtn'\)\.textContent=localFileSourceLabel\(navigator\)/);
 assert.match(js,/\$\('#sendFromPhoneBtn'\)\.onclick=\(\)=>openPhoneFilePicker\(false\)/);
 assert.match(css,/#fileBrowserSheet \.remote-file-list\{[\s\S]*?min-height:0;[\s\S]*?overflow-y:auto;[\s\S]*?touch-action:pan-y;/);
 assert.match(css,/#fileBrowserSheet \.file-browser-actions\{[\s\S]*?position:sticky;[\s\S]*?bottom:0;/);
 assert.match(css,/@media\(orientation:landscape\) and \(max-height:520px\)/);
-assert.ok(html.includes('app.css?v=48.3')&&html.includes('app.js?v=48.3'));
-assert.ok(sw.includes('app.css?v=48.3')&&sw.includes('app.js?v=48.3'));
-console.log('OK: celular, tablet, iPadOS, PC, opção neutra e gerenciador adaptável.');
+assert.ok(html.includes('app.css?v=48.4')&&html.includes('app.js?v=48.4'));
+assert.ok(sw.includes('app.css?v=48.4')&&sw.includes('app.js?v=48.4'));
+console.log('OK: iPhone, Android, tablet, PC, emoji e gerenciador adaptável.');

@@ -1820,12 +1820,13 @@ function finishFilePicker(id){
 }
 function localFileSourceLabel(device){
   const ua=String(device.userAgent||''),platform=String(device.userAgentData?.platform||device.platform||''),identity=ua+' '+platform;
-  if(/iPhone|iPod|Windows Phone|IEMobile/i.test(identity))return '↥ Enviar do celular';
-  if(/iPad|Tablet|PlayBook|Silk/i.test(identity)||(/Macintosh|MacIntel|Mac OS X/i.test(identity)&&Number(device.maxTouchPoints)>1))return '↥ Enviar do seu tablet';
-  if(/Android/i.test(identity))return /Mobile/i.test(ua)||device.userAgentData?.mobile===true?'↥ Enviar do celular':'↥ Enviar do seu tablet';
-  if(device.userAgentData?.mobile===true||/Mobile/i.test(ua))return '↥ Enviar do celular';
-  if(/Windows|Win32|Win64|Macintosh|MacIntel|Mac OS X|Linux|X11|CrOS/i.test(identity))return '↥ Enviar do seu PC';
-  return '↥ Enviar deste dispositivo';
+  if(/iPhone/i.test(identity))return '📲 Enviar do meu iPhone';
+  if(/iPod|Windows Phone|IEMobile/i.test(identity))return '📲 Enviar do meu Celular';
+  if(/iPad|Tablet|PlayBook|Silk/i.test(identity)||(/Macintosh|MacIntel|Mac OS X/i.test(identity)&&Number(device.maxTouchPoints)>1))return '📲 Enviar do seu tablet';
+  if(/Android/i.test(identity))return /Mobile/i.test(ua)||device.userAgentData?.mobile===true?'📲 Enviar do meu Celular':'📲 Enviar do seu tablet';
+  if(device.userAgentData?.mobile===true||/Mobile/i.test(ua))return '📲 Enviar do meu Celular';
+  if(/Windows|Win32|Win64|Macintosh|MacIntel|Mac OS X|Linux|X11|CrOS/i.test(identity))return '📲 Enviar do seu PC';
+  return '📲 Enviar deste dispositivo';
 }
 function openPhoneFilePicker(clipboard=false){
   if(!state.connected||!state.canAdmin||state.remotePermissions.files===false)return toast('Transferência de arquivos não liberada.');
@@ -2082,7 +2083,7 @@ window.addEventListener('blur',()=>{
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')leaveViewer();else {resumeSessionAudio();checkVideo();scheduleFilePickerReturn()}});
 window.addEventListener('pagehide',e=>{cancelPointerSequence();releaseModifiers();if(e.persisted||state.filePicker||state.localExport)return;try{state.ws?.close()}catch{}});
 window.addEventListener('pageshow',()=>{checkVideo();if(state.localExport)endLocalExport()});
-if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js?v=48.3',{updateViaCache:'none'}).then(reg=>reg.update()).catch(()=>{}));
+if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js?v=48.4',{updateViaCache:'none'}).then(reg=>reg.update()).catch(()=>{}));
 if(store.get('hideInstall',false))$('#installCard').style.display='none';
 
 renderLists();applyPointerMode(settings.pointerMode);renderCurrentPcStatus();updateConnectButton();
