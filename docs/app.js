@@ -65,6 +65,79 @@ function wsSend(o){
   }
 }
 function setStatus(msg){$('#connectStatus').textContent=msg;$('#sessionMeta').textContent=msg}
+
+// O computador é a fonte da lista e da seleção. Nunca presumir que ele tem
+// mais de uma tela nem avançar o indicador antes da confirmação do host.
+const monitorSelection={list:[],selected:null,pending:null};
+function renderMonitorSwitch(){
+  const button=$('#monitorSwitchBtn'),list=monitorSelection.list;
+  button.classList.toggle('hidden',!state.connected||list.length<2);
+  button.disabled=!!monitorSelection.pending;
+  const ordinal=list.findIndex(m=>m.index===monitorSelection.selected);
+  const number=ordinal<0?'':`${ordinal+1}/${list.length}`;
+  $('#monitorNumber').textContent=number;
+  const label=number?`Trocar monitor. Tela ${ordinal+1} de ${list.length}`:'Trocar monitor';
+  button.setAttribute('aria-label',label);button.title=label;
+}
+function resetMonitorSelection(){
+  if(monitorSelection.pending)clearTimeout(monitorSelection.pending.timer);
+  monitorSelection.list=[];monitorSelection.selected=null;monitorSelection.pending=null;
+  renderMonitorSwitch();
+}
+function requestDisplayInfo(){
+  if(state.connected&&state.ws?.readyState===1&&!monitorSelection.pending)wsSend({type:'display_info_request'});
+}
+function finishMonitorSwitch(ok,uncertain=false){
+  const pending=monitorSelection.pending;if(!pending)return;
+  clearTimeout(pending.timer);monitorSelection.pending=null;
+  if(ok){
+    monitorSelection.selected=pending.target;resetViewTransform();
+  }else if(uncertain){
+    // Sem confirmação não sabemos qual tela ficou ativa; aguardar nova lista.
+    monitorSelection.list=[];monitorSelection.selected=null;
+  }
+  renderMonitorSwitch();
+  if(!state.connected)return;
+  waitForVideo('Aguardando imagem do computador…');
+  wsSend({type:'request_frame',reason:'monitor_switch'});
+  if(!ok){toast('Não foi possível confirmar a troca de monitor.');requestDisplayInfo()}
+}
+function updateDisplayInfo(message){
+  if(!state.connected||!Array.isArray(message.monitors))return;
+  const used=new Set(),list=[];
+  for(const monitor of message.monitors){
+    const index=monitor?.index;
+    if(!Number.isSafeInteger(index)||index<0||used.has(index))continue;
+    used.add(index);list.push({index});
+  }
+  monitorSelection.list=list;
+  monitorSelection.selected=Number.isSafeInteger(message.selected)&&used.has(message.selected)?message.selected:null;
+  const pending=monitorSelection.pending;
+  if(pending&&monitorSelection.selected===pending.target){
+    pending.infoConfirmed=true;
+    if(pending.acknowledged){finishMonitorSwitch(true);return}
+  }
+  renderMonitorSwitch();
+}
+function handleMonitorSelectResult(message){
+  const pending=monitorSelection.pending;
+  if(!pending||message.index!==pending.target)return;
+  if(message.ok!==true){finishMonitorSwitch(false);return}
+  pending.acknowledged=true;
+  if(pending.infoConfirmed)finishMonitorSwitch(true);
+}
+function cycleMonitor(){
+  const list=monitorSelection.list;
+  if(!state.connected||state.ws?.readyState!==1||monitorSelection.pending||list.length<2)return;
+  const current=list.findIndex(m=>m.index===monitorSelection.selected);
+  const target=list[(current+1)%list.length].index;
+  // Soltar teclas e botões na tela anterior antes de mudar o destino.
+  waitForVideo('Alterando monitor…');
+  const pending={target,acknowledged:false,infoConfirmed:false,timer:null};
+  monitorSelection.pending=pending;renderMonitorSwitch();
+  pending.timer=setTimeout(()=>{if(monitorSelection.pending===pending)finishMonitorSwitch(false,true)},6000);
+  try{wsSend({type:'monitor_select',index:target})}catch{finishMonitorSwitch(false,true)}
+}
 function showView(id){
   $$('.view').forEach(v=>v.classList.toggle('active',v.id===id));
   $('#bottomNav').style.display=id==='sessionView'?'none':'flex';
@@ -251,6 +324,7 @@ function schedulePresence(){
 
 async function connect(){
   if(state.connecting||state.connected)return;
+  resetMonitorSelection();
   const code=cleanId($('#remoteId').value),secret=$('#remotePassword').value;
   state.filePicker=null;state.fileSending=false;state.fileSelectionSocket=null;state.fileSelectionClipboard=false;state.remoteSelection=null;state.remoteMenuPending=false;clearFileReturnTimers();state.suppressRemoteKeyboard=false;clearKeyboardViewport();
   state.remotePermissions={audio:true,microphone:true,files:null,clipboard:false,full_control:false};state.secureDesktop=false;state.portableBlocked=false;clearSecureProbeTimers();
@@ -277,6 +351,7 @@ async function connect(){
       clearTimeout(timeout);
       if(state.ws!==ws)return;
       state.ws=null;
+      resetMonitorSelection();
       if(state.connecting&&!state.connected){failed('Conexão encerrada antes de receber a tela.');return}
       state.connecting=false;
       if(state.connected){
@@ -290,6 +365,7 @@ async function connect(){
 function failed(msg){
   cancelLocalPaste();state.connecting=false;
   setStatus(msg);toast(msg);showView('homeView');state.connected=false;resetVideo();
+  resetMonitorSelection();
   updateConnectButton();refreshPresence();
 }
 function handleMessage(e,code,secret,timeout){
@@ -306,6 +382,7 @@ function handleMessage(e,code,secret,timeout){
       clearTimeout(timeout);state.connected=true;state.connecting=false;watchVideo();
       state.canAdmin=((o.access_level||o.access||'admin')+'').toLowerCase()!=='basic';
       state.onlineCodes.add(code);setStatus('Conectado');state.currentCode=code;
+      requestDisplayInfo();
       sendAdaptiveStreamProfile('connect');setTimeout(requestSharpFrame,160);
       saveConnection(code,secret);
       syncAudioFeatures();
@@ -315,6 +392,8 @@ function handleMessage(e,code,secret,timeout){
     if(o.type==='peer_status'&&(o.connected===false||o.online===false)){
       state.onlineCodes.delete(code);toast('Computador remoto desconectou');disconnect();return;
     }
+    if(o.type==='display_info'){updateDisplayInfo(o);return}
+    if(o.type==='monitor_select_result'){handleMonitorSelectResult(o);return}
     if(['text_focus','editable_focus','input_focus'].includes(o.type)){
       // Desktop hover shape is authoritative from cursor_state, not text focus.
       if(!touchClipboardDevice()&&!state.secureDesktop&&o.secure_desktop!==true)return;
@@ -496,7 +575,7 @@ function observeVideo(now,bytes){
   }else{state.slowWindows=state.goodWindows=0}
 }
 function frame(u){
-  if(!state.connected||u.length<11||u[9]!==255||u[10]!==216||!be32(u,1)||!be32(u,5))return;
+  if(!state.connected||monitorSelection.pending||u.length<11||u[9]!==255||u[10]!==216||!be32(u,1)||!be32(u,5))return;
   const now=performance.now();observeVideo(now,u.length);
   // Se o fluxo realmente parou, a área de trabalho pode voltar sem alterações.
   if(now-lastPacketAt>=VIDEO_TIMEOUT&&!state.secureDesktop&&!state.portableBlocked&&!state.cadPending)beforeChange=null;
@@ -963,6 +1042,7 @@ function disconnect(){
   saveThumbnail(true);
   try{state.ws?.close(1000)}catch{}
   state.ws=null;state.connected=false;state.currentCode=null;state.secureDesktop=false;state.portableBlocked=false;clearSecureProbeTimers();
+  resetMonitorSelection();
   resetVideo();
   closeEdgeMenu();closeAllSheets();releaseModifiers();
   showView('homeView');setStatus('Pronto para conectar');resetViewTransform();setImmersive(false);updateConnectButton();refreshPresence();
@@ -1990,6 +2070,9 @@ $('#quickConnectBtn').onclick=quickPasswordConnect;$('#quickPassword').addEventL
 
 // Menu lateral estilo CHV: toque na alça ou arraste da borda esquerda para dentro.
 $('#edgeHandle').onclick=e=>{e.stopPropagation();toggleEdgeMenu()};$('#menuCloseBtn').onclick=closeEdgeMenu;
+const monitorButton=$('#monitorSwitchBtn');
+for(const type of ['pointerdown','pointermove','pointerup','pointercancel','wheel'])monitorButton.addEventListener(type,e=>e.stopPropagation());
+monitorButton.onclick=e=>{e.stopPropagation();cycleMonitor()};
 $('#sessionSettingsBtn').onclick=()=>openSheet('sessionSettingsSheet');
 $('#menuModeBtn').onclick=()=>applyPointerMode(settings.pointerMode==='mouse'?'touch':'mouse');
 $('#menuKeyboardBtn').onclick=()=>openSheet('keyboardSheet');
@@ -2083,7 +2166,7 @@ window.addEventListener('blur',()=>{
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')leaveViewer();else {resumeSessionAudio();checkVideo();scheduleFilePickerReturn()}});
 window.addEventListener('pagehide',e=>{cancelPointerSequence();releaseModifiers();if(e.persisted||state.filePicker||state.localExport)return;try{state.ws?.close()}catch{}});
 window.addEventListener('pageshow',()=>{checkVideo();if(state.localExport)endLocalExport()});
-if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js?v=48.6',{updateViaCache:'none'}).then(reg=>reg.update()).catch(()=>{}));
+if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js?v=48.7',{updateViaCache:'none'}).then(reg=>reg.update()).catch(()=>{}));
 if(store.get('hideInstall',false))$('#installCard').style.display='none';
 
 renderLists();applyPointerMode(settings.pointerMode);renderCurrentPcStatus();updateConnectButton();
@@ -2094,6 +2177,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 refreshRelayHealth().then(()=>{refreshPresence();updateConnectButton()});
 setInterval(retryRelay,15000);
 setInterval(refreshPresence,8000);
+setInterval(()=>{if(document.visibilityState==='visible')requestDisplayInfo()},20000);
 
 
 // CHV Remote Web 3.0: resize the remote viewport to the real visible area
