@@ -10,10 +10,16 @@
   <meta name="apple-mobile-web-app-title" content="CHV Remote">
   <meta name="mobile-web-app-capable" content="yes">
   <title>CHV Remote</title>
+  <script>
+    try {
+      const saved = JSON.parse(localStorage.getItem('settings') || '{}');
+      document.documentElement.dataset.theme = saved && saved.theme === 'dark' ? 'dark' : 'light';
+    } catch { document.documentElement.dataset.theme = 'light'; }
+  </script>
   <link rel="manifest" href="manifest.webmanifest?v=11">
   <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png?v=11">
   <link rel="icon" type="image/png" href="icon-180.png?v=11">
-  <link rel="stylesheet" href="app.css?v=46">
+  <link rel="stylesheet" href="app.css?v=48.2">
 </head>
 <body>
   <div id="app">
@@ -30,7 +36,7 @@
         </div>
 
         <div class="card connect-card">
-          <div class="card-title"><span class="icon">▣</span><div><strong>Conexão remota</strong><small>Informe os dados do computador</small></div></div>
+          <div class="card-title"><span class="icon connection-icon" aria-hidden="true"><img class="connection-logo logo-light" src="chv-logo-preto.png?v=48.2" alt=""><img class="connection-logo logo-dark" src="chv-logo-branco.png?v=48.2" alt=""></span><div><strong>Conexão remota</strong><small>Informe os dados do computador</small></div></div>
           <label>ID de 6 dígitos</label>
           <div class="id-with-status">
             <input id="remoteId" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000">
@@ -49,7 +55,7 @@
           <button id="hideInstall" class="secondary">Entendi</button>
         </div>
 
-        <div class="section-head"><h2>Acesso rápido</h2><button id="clearQuick" class="text-btn">Limpar</button></div>
+        <div class="section-head"><h2>Últimas conexões</h2><button id="clearQuick" class="text-btn">Limpar</button></div>
         <div id="quickAccess" class="list empty"><span>Nenhuma conexão recente.</span></div>
       </section>
 
@@ -61,6 +67,8 @@
       <section id="settingsView" class="view">
         <h1>Ajustes</h1>
         <div class="card settings-card">
+          <label for="theme">Aparência</label>
+          <select id="theme"><option value="light">Clara</option><option value="dark">Escura</option></select>
           <label>Qualidade da imagem</label>
           <select id="quality"><option value="balanced">Equilibrada</option><option value="quality">Alta qualidade</option><option value="speed">Maior velocidade</option></select>
           <div class="setting-row"><div><strong>Salvar senhas</strong><small>Armazena somente neste dispositivo</small></div><input id="savePasswords" type="checkbox"></div>
@@ -76,7 +84,7 @@
       <section id="sessionView" class="view session-view">
         <div class="session-bar">
           <button id="backSession" class="round" aria-label="Voltar">‹</button>
-          <div><strong id="sessionTitle">CHV Remote</strong><small id="sessionMeta">Conectando…</small><small id="webVersion" style="font-size:10px;opacity:.8">WEB R48</small></div>
+          <div><strong id="sessionTitle">CHV Remote</strong><small id="sessionMeta">Conectando…</small><small id="webVersion" style="font-size:10px;opacity:.8">WEB R48.2</small></div>
           <button id="disconnectBtn" class="danger-small">Desconectar</button>
         </div>
 
@@ -207,7 +215,7 @@
     </div>
     <div id="toast" class="toast hidden"></div>
   </div>
-  <script src="app.js?v=48"></script>
+  <script src="app.js?v=48.2"></script>
 </body>
 </html>
 

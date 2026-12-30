@@ -22,8 +22,16 @@ const state={
   secureDesktop:false,portableBlocked:false,secureProbeTimers:[],filePicker:null,fileSelectionSocket:null,fileSelectionClipboard:false,clipboardRequest:0,clipboardKeyTimer:null,nativePasteAnchor:null,nativePasteArmed:false,nativePasteTimer:null,desktopClipboardTarget:null,remoteSelection:null,remoteMenuPending:false,remoteCopy:null,filePickerSerial:0,fileReturnTimers:[],suppressRemoteKeyboard:false,fileSending:false,captureBlob:null,captureUrl:null,localExport:false,localExportTimer:null,cadPending:false,cadTimer:null,cadDenied:false
 };
 const settings=Object.assign({
-  quality:'balanced',savePasswords:false,autoAudio:true,autoMic:true,pointerMode:'mouse'
+  quality:'balanced',savePasswords:false,autoAudio:true,autoMic:true,pointerMode:'mouse',theme:'light'
 },store.get('settings',{}));
+function applyTheme(theme){
+  const selected=theme==='dark'?'dark':'light';
+  document.documentElement.dataset.theme=selected;
+  const color=document.querySelector('meta[name="theme-color"]');
+  if(color)color.setAttribute('content',selected==='dark'?'#111216':'#f3f6f9');
+  return selected;
+}
+settings.theme=applyTheme(settings.theme);
 // WEB32 changes the connection default to audio + remote microphone enabled.
 // Migrate existing installs once; afterwards the user's manual choice is preserved.
 if(!store.get('web32AudioDefaultsMigrated',false)){
@@ -1943,6 +1951,8 @@ $('#hideInstall').onclick=()=>{$('#installCard').style.display='none';store.set(
 $('#clearQuick').onclick=()=>{history=[];store.set('history',history);renderLists();refreshPresence()};
 $('#clearFavorites').onclick=()=>{favorites=[];store.set('favorites',favorites);renderLists();refreshPresence()};
 
+$('#theme').value=settings.theme;
+$('#theme').addEventListener('change',e=>{settings.theme=applyTheme(e.target.value);store.set('settings',settings)});
 $('#quality').value=settings.quality;$('#savePasswords').checked=settings.savePasswords;
 $('#autoAudio').checked=settings.autoAudio;$('#autoMic').checked=settings.autoMic;$('#pointerMode').value=settings.pointerMode;
 $('#sessionQuality').value=settings.quality;
@@ -2062,7 +2072,7 @@ window.addEventListener('blur',()=>{
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')leaveViewer();else {resumeSessionAudio();checkVideo();scheduleFilePickerReturn()}});
 window.addEventListener('pagehide',e=>{cancelPointerSequence();releaseModifiers();if(e.persisted||state.filePicker||state.localExport)return;try{state.ws?.close()}catch{}});
 window.addEventListener('pageshow',()=>{checkVideo();if(state.localExport)endLocalExport()});
-if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js?v=48',{updateViaCache:'none'}).then(reg=>reg.update()).catch(()=>{}));
+if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js?v=48.2',{updateViaCache:'none'}).then(reg=>reg.update()).catch(()=>{}));
 if(store.get('hideInstall',false))$('#installCard').style.display='none';
 
 renderLists();applyPointerMode(settings.pointerMode);renderCurrentPcStatus();updateConnectButton();
