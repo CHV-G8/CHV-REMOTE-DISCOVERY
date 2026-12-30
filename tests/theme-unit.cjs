@@ -45,10 +45,10 @@ assert.match(html,/class="connection-logo logo-dark" src="chv-logo-branco\.png\?
 assert.match(css,/:root\[data-theme="dark"\] \.card-title \.connection-icon \.logo-light\{display:none\}/);
 assert.match(css,/:root\[data-theme="dark"\] \.card-title \.connection-icon \.logo-dark\{display:block\}/);
 assert.match(css,/:root\[data-theme="dark"\] \.primary\{background:#146fe2;color:#fff\}/);
-assert.match(sw,/chv-remote-pwa-original-r48\.2/);
+assert.match(sw,/chv-remote-pwa-original-r48\.3/);
 for(const asset of ['chv-logo-preto.png','chv-logo-branco.png']){
   assert.ok(fs.statSync(path.join(base,asset)).size>0);
   assert.ok(sw.includes('./'+asset+'?v=48.2'));
 }
-for(const resource of ['app.css?v=48.2','app.js?v=48.2'])assert.ok(html.includes(resource)&&sw.includes('./'+resource));
+for(const resource of ['app.css?v=48.3','app.js?v=48.3'])assert.ok(html.includes(resource)&&sw.includes('./'+resource));
 console.log('OK: tema salvo, preferências existentes, ícone claro/escuro, texto e recursos PWA.');

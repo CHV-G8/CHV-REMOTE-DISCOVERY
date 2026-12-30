@@ -289,3 +289,41 @@ html.session-active:has(#nativeKeyboardInput.native-paste-ready),body.session-ac
 :root[data-theme="dark"] .remote-file-open{color:var(--ink)}
 :root[data-theme="dark"] .remote-file-open small,
 :root[data-theme="dark"] .received-file-card p{color:var(--muted)}
+
+/* A lista rola dentro do espaço disponível e as ações permanecem acessíveis. */
+#fileBrowserSheet{
+  padding: max(10px,env(safe-area-inset-top,0px)) max(10px,env(safe-area-inset-right,0px)) max(10px,env(safe-area-inset-bottom,0px)) max(10px,env(safe-area-inset-left,0px));
+}
+#fileBrowserSheet .file-browser-card{
+  min-height:0;
+  max-height:calc(100dvh - max(10px,env(safe-area-inset-top,0px)) - max(10px,env(safe-area-inset-bottom,0px)));
+  overflow-x:hidden;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+}
+#fileBrowserSheet .sheet-head,
+#fileBrowserSheet .file-browser-toolbar,
+#fileBrowserSheet .file-browser-actions{flex:0 0 auto}
+#fileBrowserSheet .remote-file-list{
+  flex:1 1 auto;
+  min-height:0;
+  overflow-y:auto;
+  overscroll-behavior-y:contain;
+  touch-action:pan-y;
+}
+#fileBrowserSheet .file-browser-actions{
+  position:sticky;
+  bottom:0;
+  z-index:1;
+  background:inherit;
+  margin-top:0;
+  padding:8px 0 2px;
+}
+#fileBrowserSheet .file-browser-actions button{min-width:0}
+@media(orientation:landscape) and (max-height:520px){
+  #fileBrowserSheet .file-browser-card{padding:10px}
+  #fileBrowserSheet .sheet-head{margin-bottom:6px}
+  #fileBrowserSheet .file-browser-toolbar{margin-bottom:6px}
+  #fileBrowserSheet .file-browser-actions{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding-top:6px}
+  #fileBrowserSheet .file-browser-actions .sheet-action{padding:9px 6px;min-height:40px;font-size:clamp(11px,2.7vw,14px)}
+}
