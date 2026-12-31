@@ -51,7 +51,43 @@ function toast(msg){
   toast._t=setTimeout(()=>t.classList.add('hidden'),3000);
 }
 function cleanId(v){return (v||'').replace(/\D/g,'').slice(0,6)}
-function inputAllowed(){return !videoPaused&&!state.portableBlocked&&(!state.secureDesktop||(state.canAdmin&&state.remotePermissions.full_control));}
+const hostHandoff={active:false,awaitPermission:false,timer:null,socket:null};
+function clearHostHandoff(){
+  if(hostHandoff.timer)clearTimeout(hostHandoff.timer);
+  hostHandoff.active=false;hostHandoff.awaitPermission=false;
+  hostHandoff.timer=null;hostHandoff.socket=null;
+}
+function beginHostHandoff(waitPermission=false){
+  if(!state.connected||state.ws?.readyState!==1)return;
+  if(waitPermission)hostHandoff.awaitPermission=true;
+  if(!hostHandoff.active){
+    hostHandoff.active=true;hostHandoff.socket=state.ws;
+    hostHandoff.timer=setTimeout(()=>{
+      if(hostHandoff.active&&hostHandoff.socket===state.ws){
+        disconnect();toast('O computador não retomou o envio de imagem após o login.');
+      }
+    },120000);
+    state.pendingMouseMove=null;state.pressedMouse.clear();state.modifiers.clear();
+    state.pointers.clear();state.dragging=false;
+    cancelLocalPaste();clearRemoteCopy();closeDesktopClipboardMenu();
+    stopAudioSources();resetMonitorSelection();clearAllFileBuffers();
+    state.fileSending=false;state.fileSelectionSocket=null;
+    closeAllSheets();closeEdgeMenu();
+    waitForVideo('Aguarde, o sistema está iniciando…');
+    if(!waitPermission)wsSend({type:'permission_state_request'});
+  }
+  setStatus('Aguarde, o sistema está iniciando…');
+}
+function resumeHostImage(){
+  if(!hostHandoff.active)return;
+  clearHostHandoff();setStatus('Conectado');
+  requestDisplayInfo();sendAdaptiveStreamProfile('host_ready');syncAudioFeatures();
+}
+function clearAllFileBuffers(){
+  state.incoming.clear();state.remoteSelected.clear();state.receivedReady=[];
+}
+
+function inputAllowed(){return !hostHandoff.active&&!videoPaused&&!state.portableBlocked&&(!state.secureDesktop||(state.canAdmin&&state.remotePermissions.full_control));}
 // Only session totals, never key values, coordinates, credentials or IDs.
 let clickCount=0,keyCount=0,nextControlCheck=0;
 
@@ -110,12 +146,18 @@ function updateDisplayInfo(message){
     if(!Number.isSafeInteger(index)||index<0||used.has(index))continue;
     used.add(index);list.push({index});
   }
+  const previous=monitorSelection.selected;
   monitorSelection.list=list;
   monitorSelection.selected=Number.isSafeInteger(message.selected)&&used.has(message.selected)?message.selected:null;
   const pending=monitorSelection.pending;
+  if(pending&&!used.has(pending.target)){finishMonitorSwitch(false);return}
   if(pending&&monitorSelection.selected===pending.target){
     pending.infoConfirmed=true;
     if(pending.acknowledged){finishMonitorSwitch(true);return}
+  }
+  if(!pending&&previous!==null&&previous!==monitorSelection.selected){
+    resetViewTransform();waitForVideo('Monitor alterado pelo computador…');
+    wsSend({type:'request_frame',reason:'monitor_topology'});
   }
   renderMonitorSwitch();
 }
@@ -324,6 +366,7 @@ function schedulePresence(){
 
 async function connect(){
   if(state.connecting||state.connected)return;
+  clearHostHandoff();
   resetMonitorSelection();
   const code=cleanId($('#remoteId').value),secret=$('#remotePassword').value;
   state.filePicker=null;state.fileSending=false;state.fileSelectionSocket=null;state.fileSelectionClipboard=false;state.remoteSelection=null;state.remoteMenuPending=false;clearFileReturnTimers();state.suppressRemoteKeyboard=false;clearKeyboardViewport();
@@ -389,8 +432,18 @@ function handleMessage(e,code,secret,timeout){
       applyPointerMode(settings.pointerMode);applyCursorState({shape:'arrow',editable:false});setTimeout(()=>probeCursorState(true),120);renderLists();renderCurrentPcStatus();
       return;
     }
-    if(o.type==='peer_status'&&(o.connected===false||o.online===false)){
-      state.onlineCodes.delete(code);toast('Computador remoto desconectou');disconnect();return;
+    if(o.type==='host_transition'){
+      if(o.active===true)beginHostHandoff(true);
+      else hostHandoff.awaitPermission=false;
+      return;
+    }
+    if(o.type==='peer_status'){
+      if(o.connected===false||o.online===false)beginHostHandoff(false);
+      else if(hostHandoff.active){
+        hostHandoff.awaitPermission=false;
+        wsSend({type:'permission_state_request'});wsSend({type:'request_frame',reason:'host_ready'});
+      }
+      return;
     }
     if(o.type==='display_info'){updateDisplayInfo(o);return}
     if(o.type==='monitor_select_result'){handleMonitorSelectResult(o);return}
@@ -405,6 +458,9 @@ function handleMessage(e,code,secret,timeout){
     if(o.type==='clipboard_context'){resolveClipboardMenu(o);return}
     if(o.type==='cursor_state'){applyCursorState(o);return}
     if(o.type==='permission_state'){
+      if(o.transition===true)beginHostHandoff(true);
+      else if(hostHandoff.active)hostHandoff.awaitPermission=false;
+      state.canAdmin=((o.access_level||'admin')+'').toLowerCase()!=='basic';
       state.remotePermissions={
         audio:o.audio!==false,
         microphone:o.microphone!==false,
@@ -520,6 +576,7 @@ function waitForVideo(message){
 }
 function checkVideo(){
   if(!state.connected||state.ws?.readyState!==1)return;
+  if(hostHandoff.active)return;
   const now=performance.now();
   if(document.visibilityState!=='hidden'&&audioAllowed(65)&&now-Math.max(state.audioPacketAt,state.audioRequestAt)>=5000)requestSystemAudio();
   // A healthy video stream doesn't imply a fresh desktop state. Only ask
@@ -575,6 +632,7 @@ function observeVideo(now,bytes){
   }else{state.slowWindows=state.goodWindows=0}
 }
 function frame(u){
+  if(hostHandoff.active&&hostHandoff.awaitPermission)return;
   if(!state.connected||monitorSelection.pending||u.length<11||u[9]!==255||u[10]!==216||!be32(u,1)||!be32(u,5))return;
   const now=performance.now();observeVideo(now,u.length);
   // Se o fluxo realmente parou, a área de trabalho pode voltar sem alterações.
@@ -632,6 +690,7 @@ function renderFrame(u){
         $('#mbpsMetric').textContent=state.mbps.toFixed(1)+' Mbps';
       }
       videoPaused=false;
+      resumeHostImage();
       if(resumed){
         img.style.visibility='visible';$('#mouseCursor').style.visibility='';
         $('#screenPlaceholder').style.display='none';
@@ -1035,6 +1094,7 @@ function renderLists(){
   else{fav.className='list';for(const f of favorites)fav.appendChild(listItem(f,'favorite'))}
 }
 function disconnect(){
+  clearHostHandoff();
   clearTimeout(state.cadTimer);state.cadPending=false;clearTimeout(state.localExportTimer);state.localExport=false;clearCapture();
   state.connecting=false;state.fileSending=false;state.fileSelectionSocket=null;state.fileSelectionClipboard=false;
   state.filePicker=null;clearFileReturnTimers();state.suppressRemoteKeyboard=false;clearKeyboardViewport();
@@ -1991,7 +2051,7 @@ async function sendFiles(files,clipboard=false){
   if(!state.canAdmin||state.remotePermissions.files===false||(clipboard&&!clipboardAllowed(true)))return toast('Envio de arquivos bloqueado pelo computador remoto');
   files=[...files].filter(Boolean);if(!files.length||state.fileSending)return;
   const socket=state.ws;if(!state.connected||socket?.readyState!==1)return toast('Sessão desconectada.');
-  const active=()=>state.connected&&state.ws===socket&&socket.readyState===1&&state.canAdmin&&state.remotePermissions.files!==false&&(!clipboard||(state.remotePermissions.clipboard===true&&state.remotePermissions.files===true&&!state.secureDesktop&&!state.portableBlocked&&!state.cadPending));
+  const active=()=>state.connected&&state.ws===socket&&socket.readyState===1&&state.canAdmin&&state.remotePermissions.files!==false&&!hostHandoff.active&&(!clipboard||(state.remotePermissions.clipboard===true&&state.remotePermissions.files===true&&!state.secureDesktop&&!state.portableBlocked&&!state.cadPending));
   const waitBuffer=async()=>{
     const deadline=Date.now()+30000;
     while(active()&&socket.bufferedAmount>524288){
@@ -2166,7 +2226,7 @@ window.addEventListener('blur',()=>{
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')leaveViewer();else {resumeSessionAudio();checkVideo();scheduleFilePickerReturn()}});
 window.addEventListener('pagehide',e=>{cancelPointerSequence();releaseModifiers();if(e.persisted||state.filePicker||state.localExport)return;try{state.ws?.close()}catch{}});
 window.addEventListener('pageshow',()=>{checkVideo();if(state.localExport)endLocalExport()});
-if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js?v=48.8',{updateViaCache:'none'}).then(reg=>reg.update()).catch(()=>{}));
+if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js?v=48.11',{updateViaCache:'none'}).then(reg=>reg.update()).catch(()=>{}));
 if(store.get('hideInstall',false))$('#installCard').style.display='none';
 
 renderLists();applyPointerMode(settings.pointerMode);renderCurrentPcStatus();updateConnectButton();
