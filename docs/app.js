@@ -51,15 +51,16 @@ function toast(msg){
   toast._t=setTimeout(()=>t.classList.add('hidden'),3000);
 }
 function cleanId(v){return (v||'').replace(/\D/g,'').slice(0,6)}
-const hostHandoff={active:false,awaitPermission:false,timer:null,socket:null};
+const hostHandoff={active:false,awaitPermission:false,liveVideo:false,timer:null,socket:null};
 function clearHostHandoff(){
   if(hostHandoff.timer)clearTimeout(hostHandoff.timer);
-  hostHandoff.active=false;hostHandoff.awaitPermission=false;
+  hostHandoff.active=false;hostHandoff.awaitPermission=false;hostHandoff.liveVideo=false;
   hostHandoff.timer=null;hostHandoff.socket=null;
 }
-function beginHostHandoff(waitPermission=false){
+function beginHostHandoff(waitPermission=false,liveVideo=false){
   if(!state.connected||state.ws?.readyState!==1)return;
   if(waitPermission)hostHandoff.awaitPermission=true;
+  if(liveVideo)hostHandoff.liveVideo=true;
   if(!hostHandoff.active){
     hostHandoff.active=true;hostHandoff.socket=state.ws;
     hostHandoff.timer=setTimeout(()=>{
@@ -73,10 +74,10 @@ function beginHostHandoff(waitPermission=false){
     stopAudioSources();resetMonitorSelection();clearAllFileBuffers();
     state.fileSending=false;state.fileSelectionSocket=null;
     closeAllSheets();closeEdgeMenu();
-    waitForVideo('Aguarde, o sistema está iniciando…');
+    if(!hostHandoff.liveVideo)waitForVideo('Aguarde, o sistema está iniciando…');
     if(!waitPermission)wsSend({type:'permission_state_request'});
   }
-  setStatus('Aguarde, o sistema está iniciando…');
+  setStatus(hostHandoff.liveVideo?'Conectado':'Aguarde, o sistema está iniciando…');
 }
 function resumeHostImage(){
   if(!hostHandoff.active)return;
@@ -433,7 +434,7 @@ function handleMessage(e,code,secret,timeout){
       return;
     }
     if(o.type==='host_transition'){
-      if(o.active===true)beginHostHandoff(true);
+      if(o.active===true)beginHostHandoff(true,o.live_video===true);
       else hostHandoff.awaitPermission=false;
       return;
     }
@@ -458,7 +459,7 @@ function handleMessage(e,code,secret,timeout){
     if(o.type==='clipboard_context'){resolveClipboardMenu(o);return}
     if(o.type==='cursor_state'){applyCursorState(o);return}
     if(o.type==='permission_state'){
-      if(o.transition===true)beginHostHandoff(true);
+      if(o.transition===true)beginHostHandoff(true,o.live_video===true);
       else if(hostHandoff.active)hostHandoff.awaitPermission=false;
       state.canAdmin=((o.access_level||'admin')+'').toLowerCase()!=='basic';
       state.remotePermissions={
@@ -507,7 +508,7 @@ function handleMessage(e,code,secret,timeout){
 }
 function handleBinary(u){
   if(!u.length)return;
-  const m=u[0];if(m===70)return frame(u);if(m===65||m===77)return audioPacket(u);if(m===68)return fileChunk(u);
+  const m=u[0];if(m===70||m===76)return frame(u);if(m===65||m===77)return audioPacket(u);if(m===68)return fileChunk(u);
 }
 function be32(u,o){return ((u[o]<<24)>>>0)+(u[o+1]<<16)+(u[o+2]<<8)+u[o+3]}
 function be16(u,o){return (u[o]<<8)+u[o+1]}
@@ -632,7 +633,9 @@ function observeVideo(now,bytes){
   }else{state.slowWindows=state.goodWindows=0}
 }
 function frame(u){
-  if(hostHandoff.active&&hostHandoff.awaitPermission)return;
+  const transition=u[0]===76;
+  if(transition&&(!hostHandoff.active||!hostHandoff.liveVideo||!hostHandoff.awaitPermission))return;
+  if(hostHandoff.active&&hostHandoff.awaitPermission&&!transition)return;
   if(!state.connected||monitorSelection.pending||u.length<11||u[9]!==255||u[10]!==216||!be32(u,1)||!be32(u,5))return;
   const now=performance.now();observeVideo(now,u.length);
   // Se o fluxo realmente parou, a área de trabalho pode voltar sem alterações.
@@ -664,6 +667,7 @@ function renderFrame(u){
     if(!current())return;
     try{
       if(!img.naturalWidth||!img.naturalHeight)return;
+      if(u[0]===76&&(!hostHandoff.active||!hostHandoff.awaitPermission))return;
       const now=performance.now();
       if(now-decodeStart>=VIDEO_TIMEOUT)return;
       const cost=Math.max(1,now-decodeStart);state.decodeMs=state.decodeMs?state.decodeMs*.9+cost*.1:cost;
@@ -690,7 +694,7 @@ function renderFrame(u){
         $('#mbpsMetric').textContent=state.mbps.toFixed(1)+' Mbps';
       }
       videoPaused=false;
-      resumeHostImage();
+      if(u[0]!==76)resumeHostImage();
       if(resumed){
         img.style.visibility='visible';$('#mouseCursor').style.visibility='';
         $('#screenPlaceholder').style.display='none';
@@ -2226,7 +2230,7 @@ window.addEventListener('blur',()=>{
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')leaveViewer();else {resumeSessionAudio();checkVideo();scheduleFilePickerReturn()}});
 window.addEventListener('pagehide',e=>{cancelPointerSequence();releaseModifiers();if(e.persisted||state.filePicker||state.localExport)return;try{state.ws?.close()}catch{}});
 window.addEventListener('pageshow',()=>{checkVideo();if(state.localExport)endLocalExport()});
-if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js?v=48.11',{updateViaCache:'none'}).then(reg=>reg.update()).catch(()=>{}));
+if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js?v=48.12',{updateViaCache:'none'}).then(reg=>reg.update()).catch(()=>{}));
 if(store.get('hideInstall',false))$('#installCard').style.display='none';
 
 renderLists();applyPointerMode(settings.pointerMode);renderCurrentPcStatus();updateConnectButton();
