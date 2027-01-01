@@ -36,8 +36,8 @@ const timeout=()=>{const t=[...timeouts.values()].find(t=>t.ms===6000);assert(t,
   assert.match(html,/id="edgeHandle"[\s\S]*?id="monitorSwitchBtn"[\s\S]*?id="edgeMenu"/);
   assert.match(html,/<span class="monitor-symbol"[\s\S]*?<svg[\s\S]*?<rect[\s\S]*?<span id="monitorNumber" class="monitor-number"><\/span>/);
   assert.match(css,/\.monitor-number\{position:absolute;[^}]*justify-content:center/);
-  assert.match(css,/\.monitor-switch\{[^}]*bottom:max\(6px,calc\(28% - 49px\)\)/);
-  assert.match(css,/\.session-view\.immersive \.monitor-switch\{/);
+  for(const id of ['quickKeyboardBtn','edgeHandle','monitorSwitchBtn'])assert.match(html,new RegExp('id="'+id+'" class="side-control '));
+  assert.match(css,/\.side-control\{[^}]*width:44px;height:44px/);
   assert(!visible());
   $('#remoteId').value='111111';$('#remotePassword').value='mock';
   run("settings.autoAudio=settings.autoMic=false;state.relay='mock';state.relayOnline=true;state.relayCheckedAt=Date.now()");
@@ -87,3 +87,4 @@ const timeout=()=>{const t=[...timeouts.values()].find(t=>t.ms===6000);assert(t,
   run('disconnect()');assert(!visible());assert.equal(run('monitorSelection.pending'),null);
   console.log('OK: monitores, retorno ao primeiro, confirmações, imagens, timeout e desconexão.');
 })().catch(err=>{console.error(err);process.exitCode=1});
+

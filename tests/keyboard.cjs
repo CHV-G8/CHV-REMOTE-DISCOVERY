@@ -9,7 +9,7 @@ assert(app.includes('sw.js?v='+version));
 assert(sw.includes('chv-remote-pwa-original-r'+version));
 assert(sw.includes('app.js?v='+version)&&sw.includes('app.css?v='+version));
 const noop=()=>{},elements=[],ids=new Map(),timers=new Map(),sent=[];
-let serial=0,document;
+let serial=0,document,presentedKeyboard=null,lastKeyboardElement=null;
 function element(tag='div',attrs={}){
   const classes=new Set((attrs.class||'').split(/\s+/).filter(Boolean)),props={},listeners={};
   const el={tagName:tag.toUpperCase(),id:attrs.id||'',dataset:{},value:'',textContent:'',listeners,
@@ -18,7 +18,7 @@ function element(tag='div',attrs={}){
     setAttribute(k,v){attrs[k]=String(v)},getAttribute:k=>attrs[k]??null,removeAttribute:k=>delete attrs[k],
     addEventListener(t,cb){(listeners[t]??=[]).push(cb)},appendChild:noop,remove:noop,
     dispatch(t,extra={}){const e={target:el,isTrusted:true,preventDefault:noop,stopPropagation:noop,...extra};for(const cb of listeners[t]||[])cb(e)},
-    focus(){if(document.activeElement===el)return;const old=document.activeElement;document.activeElement=el;old?.dispatch('blur');el.dispatch('focus')},
+    focus(){if(document.activeElement===el)return;const old=document.activeElement;document.activeElement=el;old?.dispatch('blur');if(classes.has('native-keyboard-input')&&lastKeyboardElement!==el){presentedKeyboard=attrs.inputmode;lastKeyboardElement=el}el.dispatch('focus')},
     blur(){if(document.activeElement===el){document.activeElement=document.body;el.dispatch('blur')}},
     setSelectionRange:noop,matches:s=>s===':focus'&&document.activeElement===el,querySelector:()=>element(),closest:s=>s==='button'&&tag==='button'?el:null,
     getBoundingClientRect(){let h=480;if(el.id==='keyboardSheet')h=classes.has('hidden')?0:ids.get('specialKeyboard').classList.contains('hidden')?54:286;return {x:0,y:0,left:0,top:0,right:390,bottom:h,width:390,height:h}},
@@ -83,7 +83,24 @@ assert.equal(state.keyboardMode,'closed');assert(!visible('keyboardSheet'));asse
 assert(!$('#sessionView').classList.contains('keyboard-docked'));assert.equal($('#quickKeyboardBtn').getAttribute('aria-expanded'),'false');
 
 vv.height=844;vv.offsetTop=0;
-click($('#quickKeyboardBtn'));click($('#numericKeyboardBtn'));assert.equal($('#nativeKeyboardInput').getAttribute('inputmode'),'numeric');
+click($('#quickKeyboardBtn'));
+for(let i=0;i<5;i++){
+  click($('#numericKeyboardBtn'));assert.equal(document.activeElement,$('#numericKeyboardInput'));assert.equal(presentedKeyboard,'numeric');
+  run('resolveTextFocus(true,false)');assert.equal(document.activeElement,$('#numericKeyboardInput'),'host reports must not replace a manually selected keyboard');
+  $('#numericKeyboardInput').dispatch('beforeinput',{inputType:'insertText',data:'7'});assert.deepEqual(keys().slice(-2),[['7',true],['7',false]]);
+  if(i===0){
+    state.remotePermissions.clipboard=true;$('#numericKeyboardInput').value='123';
+    $('#numericKeyboardInput').dispatch('input',{inputType:'insertFromPaste'});
+    assert(sent.some(e=>e.type==='clipboard_text_push'&&e.text==='123'),'numeric input must retain the authorized native paste handler');
+    state.remotePermissions.clipboard=false;
+    $('#nativeKeyboardInput').classList.add('native-paste-ready');$('#numericKeyboardInput').classList.add('native-paste-ready');
+    run('disarmNativePaste()');for(const id of ['nativeKeyboardInput','numericKeyboardInput'])assert(!$('#'+id).classList.contains('native-paste-ready'));
+  }
+  click($('#nativeKeyboardBtn'));assert.equal(document.activeElement,$('#nativeKeyboardInput'));assert.equal(presentedKeyboard,'text');
+  run('resolveTextFocus(true,true)');assert.equal(document.activeElement,$('#nativeKeyboardInput'));
+}
+assert.equal($('#nativeKeyboardInput').getAttribute('inputmode'),'text');assert.equal($('#numericKeyboardInput').getAttribute('inputmode'),'numeric');
+for(const id of ['nativeKeyboardInput','numericKeyboardInput'])for(const event of ['beforeinput','input','keydown','compositionstart','compositionend'])assert($('#'+id).listeners[event]?.length,'missing '+event+' on '+id);
 click($('#specialKeyboardBtn'));click(modifier('altgr'));assert.deepEqual(keys().slice(-2),[['ctrl',true],['alt',true]]);
 click($('#keyboardHideBtn'));assert.deepEqual(keys().slice(-2),[['alt',false],['ctrl',false]]);
 for(const k of ['shift','alt','cmd']){
@@ -102,4 +119,27 @@ const beforeCad=sent.length;click($('#keyboardCadBtn'));assert(!sent.slice(befor
 run("pauseVideo('Aguardando imagem')");assert.equal(state.keyboardMode,'closed');assert(!visible('keyboardSheet'));
 const before=keys().length;click($('#quickKeyboardBtn'));click($('#specialKeyboardBtn'));click(findKey('f1'));assert.equal(keys().length,before);assert.equal(state.keyboardMode,'closed');
 run('videoPaused=false');state.connected=false;click($('#quickKeyboardBtn'));assert.equal(state.keyboardMode,'closed');
-console.log('OK: quick keyboard, native focus, numeric/special layouts, F1–F12, navigation, modifiers, viewport, file picker, session changes and permissions.');
+
+// Hidden controls are revealed by a gesture even over full-width remote pixels.
+state.connected=true;state.filePicker=null;state.suppressRemoteKeyboard=false;
+run("showView('sessionView');settings.pointerMode='mouse'");
+assert(!state.sideControlsVisible);assert(!$('#sessionView').classList.contains('side-controls-visible'));
+const pointer=(x,y=200)=>({target:$('#screenWrap'),isTrusted:true,pointerType:'touch',pointerId:51,clientX:x,clientY:y,button:0,buttons:1,preventDefault:noop,stopPropagation:noop});
+context.edgeDown=pointer(3);context.edgeMove=pointer(42);context.edgeUp={...pointer(42),buttons:0};
+const mouseCount=()=>sent.filter(e=>e.type==='input'&&e.kind==='mouse').length;
+let mouseBefore=mouseCount();run('pointerDown(edgeDown);pointerMove(edgeMove);pointerUp(edgeUp)');
+assert(state.sideControlsVisible);assert.equal(mouseCount(),mouseBefore,'edge swipe must not click or drag the remote computer');
+assert(!state.menuOpen);assert(!$('#sessionView').classList.contains('session-menu-open'));
+click($('#edgeHandle'));assert(state.menuOpen);assert($('#sessionView').classList.contains('session-menu-open'));assert.equal($('#edgeHandle').getAttribute('aria-expanded'),'true');
+const hideTimer=timers.get(state.sideControlsTimer);assert.equal(hideTimer.ms,8000);hideTimer.fn();
+assert(!state.sideControlsVisible);assert(!state.menuOpen);assert(!$('#sessionView').classList.contains('session-menu-open'));
+// A plain edge tap still reaches Windows, including buttons at the extreme left.
+context.edgeUp={...pointer(3),buttons:0};mouseBefore=mouseCount();run('pointerDown(edgeDown);pointerUp(edgeUp)');assert.equal(mouseCount(),mouseBefore+2);assert(!state.sideControlsVisible);run('closeRemoteKeyboard()');
+// Vertical brushes along the edge also reveal the controls; cancellation sends no input.
+context.edgeMove=pointer(4,244);mouseBefore=mouseCount();run('pointerDown(edgeDown);pointerMove(edgeMove);pointerCancel(edgeMove)');assert(state.sideControlsVisible);assert.equal(mouseCount(),mouseBefore);run('hideSideControls()');
+// The tools remain accessible while input is paused, without relaxing the input gate.
+run('videoPaused=true');context.edgeMove=pointer(42);context.edgeUp={...pointer(42),buttons:0};mouseBefore=mouseCount();run('pointerDown(edgeDown);pointerMove(edgeMove);pointerUp(edgeUp)');assert(state.sideControlsVisible);assert.equal(mouseCount(),mouseBefore);
+run("showView('homeView')");assert(!state.sideControlsVisible);assert(!state.menuOpen);
+assert.equal($('#specialKeyboardBtn').getAttribute('aria-controls'),'specialKeyboard');assert(html.includes('>FN +</button>'));assert(html.includes('🛠️'));
+console.log('OK: direct ABC/123 switching, host focus, typing, layouts, modifiers, viewport, permissions, hidden controls, edge gestures, edge taps and timeout.');
+

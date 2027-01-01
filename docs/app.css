@@ -108,11 +108,13 @@ main{padding:0 16px 92px;max-width:760px;margin:auto}
 .screen-viewport img{image-rendering:auto;transform:none}
 .remote-cursor svg{display:block;width:100%;height:100%;overflow:visible}
 
-.edge-handle{position:absolute;left:0;bottom:28%;width:20px;height:62px;border:0;border-radius:0 24px 24px 0;background:rgba(18,31,44,.72);z-index:16;padding:0;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(10px);box-shadow:0 4px 18px rgba(0,0,0,.22)}
-.edge-handle span,.edge-handle span:before,.edge-handle span:after{content:"";display:block;width:4px;height:4px;background:#d8e5ef;border-radius:50%;box-shadow:0 8px 0 #d8e5ef,0 -8px 0 #d8e5ef}
-.monitor-switch{position:absolute;left:max(0px,env(safe-area-inset-left));bottom:max(6px,calc(28% - 49px));width:43px;height:43px;padding:3px 2px;border:0;border-radius:0 15px 15px 0;background:rgba(18,31,44,.82);color:#fff;z-index:16;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;box-shadow:0 4px 18px rgba(0,0,0,.22);backdrop-filter:blur(10px);cursor:pointer}
+.side-controls{position:absolute;left:max(0px,env(safe-area-inset-left));top:50%;transform:translateY(-50%);z-index:16;display:flex;flex-direction:column;gap:8px;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .16s ease}
+.side-control{position:static;display:grid;place-items:center;flex:0 0 44px;width:44px;height:44px;min-width:44px;min-height:44px;border:0;border-radius:0 14px 14px 0;padding:0;background:rgba(18,31,44,.86);color:#fff;font-size:24px;line-height:1;box-shadow:0 4px 18px #0005;backdrop-filter:blur(10px);touch-action:manipulation;pointer-events:auto}
+.edge-handle span{display:block;line-height:1}
+.session-view.side-controls-visible:not(.session-menu-open) .side-controls{opacity:1;visibility:visible}
+.session-view:not(.side-controls-visible) .side-control,.session-view.session-menu-open .side-control{pointer-events:none}
+.side-control:focus-visible{outline:2px solid #8cc8ff;outline-offset:2px}
 .monitor-symbol{position:relative;display:block;width:32px;height:32px;flex:none}.monitor-symbol svg{display:block;width:100%;height:100%}.monitor-number{position:absolute;top:4px;left:4px;width:24px;height:17px;display:flex;align-items:center;justify-content:center;font-size:8px;line-height:1;font-weight:700;white-space:nowrap}.monitor-switch:disabled{opacity:.55}.monitor-switch:focus-visible{outline:2px solid #8cc8ff;outline-offset:2px}
-.session-view.immersive .monitor-switch{bottom:max(6px,calc(26% - 49px))}
 .edge-menu,.edge-submenu{position:absolute;left:12px;bottom:8%;z-index:17;display:flex;flex-direction:column-reverse;gap:10px;align-items:flex-start;pointer-events:auto}
 .edge-submenu{left:92px;bottom:22%;z-index:18}
 .edge-bubble{width:58px;height:58px;border-radius:50%;border:3px solid rgba(255,255,255,.92);background:#162332;color:#fff;box-shadow:0 6px 18px rgba(0,0,0,.38);display:flex;align-items:center;justify-content:center;position:relative;font-size:25px;padding:0}
@@ -141,7 +143,6 @@ main{padding:0 16px 92px;max-width:760px;margin:auto}
 .session-view.immersive .screen-wrap{height:100dvh!important;width:100vw!important}
 .session-view.immersive .metrics{top:calc(7px + env(safe-area-inset-top));right:7px}
 .session-view.immersive .zoom-badge{top:calc(7px + env(safe-area-inset-top));left:7px}
-.session-view.immersive .edge-handle{bottom:calc(22% + env(safe-area-inset-bottom))}
 body.session-immersive{padding:0!important;overflow:hidden;background:#000}
 
 @media(max-width:560px){
@@ -160,10 +161,8 @@ body.session-immersive{padding:0!important;overflow:hidden;background:#000}
 .screen-viewport,.screen-viewport img{touch-action:none!important;-webkit-user-drag:none!important;user-drag:none!important}
 .metrics,.metrics span,.zoom-badge,.control-badge,.session-bar,.session-bar *{user-select:none!important;-webkit-user-select:none!important;-webkit-touch-callout:none!important}
 .screen-viewport img{image-rendering:auto!important;filter:none;will-change:auto;transform:none!important}
-.edge-handle{left:max(0px,env(safe-area-inset-left));bottom:28%}
 .edge-menu{left:calc(env(safe-area-inset-left) + 10px);top:50%;bottom:auto;transform:translateY(-50%);gap:clamp(5px,1.15vh,10px);max-height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 18px)}
 .edge-submenu{left:calc(env(safe-area-inset-left) + 78px);top:50%;bottom:auto;transform:translateY(-50%);gap:8px}
-.session-view.immersive .edge-handle{left:max(0px,env(safe-area-inset-left));bottom:26%}
 .session-view.immersive .edge-menu{left:calc(env(safe-area-inset-left) + 10px);top:50%;bottom:auto;transform:translateY(-50%)}
 .session-view.immersive .edge-submenu{left:calc(env(safe-area-inset-left) + 76px);top:50%;bottom:auto;transform:translateY(-50%)}
 body.session-immersive .sheet,html.session-immersive .sheet{z-index:240!important;pointer-events:auto!important}
@@ -193,7 +192,7 @@ body.session-active #screenWrap ::selection,body.session-active #sessionView ::s
 /* CHV Remote Web 2.5 - low-latency pointer path */
 body.session-active{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important}
 body.session-active #screenWrap{touch-action:none!important;cursor:default!important}
-#nativeKeyboardInput{font-size:16px!important;transform:translateZ(0)}
+.native-keyboard-input{font-size:16px!important;transform:translateZ(0)}
 
 /* CHV Remote Web 2.7 - Windows cursor semantics, remote files and keyboard focus */
 .file-browser-card{max-height:92dvh;display:flex;flex-direction:column;overflow:hidden}
@@ -225,10 +224,10 @@ body.session-active #screenWrap{touch-action:none!important;cursor:default!impor
 
 
 /* Real, visually transparent native field for iOS/Android system paste. */
-body.session-active #sessionView #nativeKeyboardInput.native-paste-ready{position:fixed!important;bottom:auto!important;width:96px!important;height:48px!important;opacity:1!important;pointer-events:auto!important;touch-action:auto!important;-webkit-user-select:text!important;user-select:text!important;-webkit-touch-callout:default!important;resize:none!important;overflow:hidden!important;outline:none!important;box-shadow:none!important;background:transparent!important;color:transparent!important;-webkit-text-fill-color:transparent!important;caret-color:transparent!important;}
+body.session-active #sessionView .native-keyboard-input.native-paste-ready{position:fixed!important;bottom:auto!important;width:96px!important;height:48px!important;opacity:1!important;pointer-events:auto!important;touch-action:auto!important;-webkit-user-select:text!important;user-select:text!important;-webkit-touch-callout:default!important;resize:none!important;overflow:hidden!important;outline:none!important;box-shadow:none!important;background:transparent!important;color:transparent!important;-webkit-text-fill-color:transparent!important;caret-color:transparent!important;}
 
 /* Let the OS own gestures on the actual editable field, not the remote bitmap. */
-html.session-active:has(#nativeKeyboardInput.native-paste-ready),body.session-active:has(#nativeKeyboardInput.native-paste-ready){touch-action:auto!important;-webkit-touch-callout:default!important}
+html.session-active:has(.native-keyboard-input.native-paste-ready),body.session-active:has(.native-keyboard-input.native-paste-ready){touch-action:auto!important;-webkit-touch-callout:default!important}
 
 /* One desktop context menu at the cursor; never displayed on touch devices. */
 .desktop-clipboard-menu{position:fixed;z-index:1200;min-width:210px;padding:5px;background:#172639;color:#f5f8ff;border:1px solid #405269;border-radius:8px;box-shadow:0 6px 24px #0008}
@@ -321,8 +320,6 @@ html.session-active:has(#nativeKeyboardInput.native-paste-ready),body.session-ac
 }
 
 /* Teclado de acesso direto: controles acima do teclado nativo ou das teclas especiais. */
-.keyboard-shortcut{position:absolute;left:max(0px,env(safe-area-inset-left));bottom:calc(28% + 70px);z-index:16;width:44px;height:44px;display:grid;place-items:center;border:0;border-radius:0 14px 14px 0;background:rgba(18,31,44,.86);color:#fff;font-size:24px;padding:0;box-shadow:0 4px 18px #0005;backdrop-filter:blur(10px);touch-action:manipulation}
-.session-view.immersive .keyboard-shortcut{bottom:calc(26% + 70px)}
 .keyboard-shortcut.active{background:#1377ee}
 .keyboard-shortcut:focus-visible{outline:2px solid #8cc8ff;outline-offset:2px}
 #keyboardSheet{inset:auto 0 var(--keyboard-dock-bottom,0px);padding:0 0 var(--safe-bottom);height:auto;background:#d4d9df;backdrop-filter:none;box-shadow:0 -8px 28px #0003}
@@ -360,4 +357,9 @@ html.session-active:has(#nativeKeyboardInput.native-paste-ready),body.session-ac
 @media(orientation:landscape) and (max-height:520px){
   .keyboard-toolbar{padding-top:2px;padding-bottom:2px}.remote-key-grid{gap:4px}.remote-key-grid button{min-height:34px}.special-keyboard{padding-bottom:5px}
 }
+
+/* A sessão permanece limpa até o gesto na borda e a abertura das ferramentas. */
+.session-view:not(.side-controls-visible) .edge-menu,.session-view:not(.side-controls-visible) .edge-submenu{display:none!important}
+.session-view:not(.session-menu-open) .metrics,.session-view:not(.session-menu-open) .control-badge{display:none!important}
+
 

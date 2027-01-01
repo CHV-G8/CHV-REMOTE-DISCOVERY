@@ -19,7 +19,7 @@
   <link rel="manifest" href="manifest.webmanifest?v=11">
   <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png?v=11">
   <link rel="icon" type="image/png" href="icon-180.png?v=11">
-  <link rel="stylesheet" href="app.css?v=48.13">
+  <link rel="stylesheet" href="app.css?v=48.14">
 </head>
 <body>
   <div id="app">
@@ -73,17 +73,17 @@
             <select id="pointerMode"><option value="mouse">Mouse</option><option value="touch">Touch Screen</option></select>
           </div>
         </div>
-        <div class="card about"><strong>CHV Remote Web App</strong><p>Versão PWA 3.4.14 • CHV Soluções em TI todos os direitos reservados.</p></div>
+        <div class="card about"><strong>CHV Remote Web App</strong><p>Versão PWA 3.4.15 • CHV Soluções em TI todos os direitos reservados.</p></div>
       </section>
 
       <section id="sessionView" class="view session-view">
         <div class="session-bar">
           <button id="backSession" class="round" aria-label="Voltar">‹</button>
-          <div><strong id="sessionTitle">CHV Remote</strong><small id="sessionMeta">Conectando…</small><small id="webVersion" style="font-size:10px;opacity:.8">WEB R48.13</small></div>
+          <div><strong id="sessionTitle">CHV Remote</strong><small id="sessionMeta">Conectando…</small><small id="webVersion" style="font-size:10px;opacity:.8">WEB R48.14</small></div>
           <button id="disconnectBtn" class="danger-small">Desconectar</button>
         </div>
 
-        <div id="screenWrap" class="screen-wrap" tabindex="-1" aria-label="Tela remota">
+        <div id="screenWrap" class="screen-wrap" tabindex="-1" aria-label="Tela remota. Deslize da borda esquerda para mostrar os controles.">
           <div id="screenViewport" class="screen-viewport">
             <img id="remoteScreen" draggable="false" alt="Tela remota">
           </div>
@@ -94,14 +94,16 @@
           <div class="metrics"><span id="fpsMetric">0 FPS</span><span id="mbpsMetric">0 Mbps</span></div>
           <div id="zoomBadge" class="zoom-badge hidden">100%</div>
           <div id="controlBadge" class="control-badge">Mouse</div>
-          <button id="quickKeyboardBtn" class="keyboard-shortcut" type="button" aria-label="Abrir teclado" aria-controls="keyboardSheet" aria-expanded="false" title="Teclado"><span aria-hidden="true">⌨️</span></button>
-          <button id="edgeHandle" class="edge-handle" aria-label="Abrir menu da sessão"><span></span></button>
-          <button id="monitorSwitchBtn" class="monitor-switch hidden" type="button" aria-label="Trocar monitor" title="Trocar monitor">
+          <div id="sideControls" class="side-controls" role="group" aria-label="Controles da sessão">
+          <button id="quickKeyboardBtn" class="side-control keyboard-shortcut" type="button" aria-label="Abrir teclado" aria-controls="keyboardSheet" aria-expanded="false" title="Teclado"><span aria-hidden="true">⌨️</span></button>
+          <button id="edgeHandle" class="side-control edge-handle" type="button" aria-label="Abrir menu da sessão" aria-controls="edgeMenu" aria-expanded="false" title="Ferramentas da sessão"><span aria-hidden="true">🛠️</span></button>
+          <button id="monitorSwitchBtn" class="side-control monitor-switch hidden" type="button" aria-label="Trocar monitor" title="Trocar monitor">
             <span class="monitor-symbol" aria-hidden="true">
               <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="26" height="19" rx="2"></rect><path d="M16 22v4m-6 0h12"></path></svg>
               <span id="monitorNumber" class="monitor-number"></span>
             </span>
           </button>
+          </div>
           <div id="edgeMenu" class="edge-menu hidden" aria-label="Menu da sessão">
             <button id="menuCloseBtn" class="edge-bubble danger" aria-label="Fechar menu">×<small>Fechar</small></button>
             <button id="sessionSettingsBtn" class="edge-bubble" aria-label="Configurações da sessão">⚙<small>Sessão</small></button>
@@ -127,7 +129,8 @@
           <button type="button" role="menuitem" data-desktop-clipboard="windows">Menu do Windows <span>›</span></button>
         </div>
         <input id="fileInput" type="file" hidden multiple>
-        <textarea id="nativeKeyboardInput" class="native-keyboard-input" rows="1" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" aria-label="Entrada nativa no campo remoto"></textarea>
+        <textarea id="nativeKeyboardInput" class="native-keyboard-input" inputmode="text" rows="1" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" aria-label="Entrada de texto no computador remoto"></textarea>
+        <textarea id="numericKeyboardInput" class="native-keyboard-input" inputmode="numeric" rows="1" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" aria-label="Entrada numérica no computador remoto"></textarea>
       </section>
     </main>
 
@@ -161,7 +164,7 @@
           <div class="keyboard-modes" role="group" aria-label="Tipo de teclado">
             <button id="nativeKeyboardBtn" type="button" data-keyboard-mode="text" aria-pressed="false" title="Teclado de digitação"><span aria-hidden="true">⌨</span> ABC</button>
             <button id="numericKeyboardBtn" type="button" data-keyboard-mode="numeric" aria-pressed="false" title="Teclado numérico">123</button>
-            <button id="specialKeyboardBtn" type="button" data-keyboard-mode="special" aria-pressed="false" aria-controls="specialKeyboard"><span aria-hidden="true">Fn</span> Especiais</button>
+            <button id="specialKeyboardBtn" type="button" data-keyboard-mode="special" aria-pressed="false" aria-controls="specialKeyboard">FN +</button>
           </div>
           <span id="keyboardModifiersStatus" class="keyboard-modifiers hidden" aria-live="polite"></span>
           <button id="keyboardHideBtn" class="keyboard-hide" type="button" aria-label="Recolher teclado" title="Recolher teclado">
@@ -214,8 +217,9 @@
     </div>
     <div id="toast" class="toast hidden"></div>
   </div>
-  <script src="app.js?v=48.13"></script>
+  <script src="app.js?v=48.14"></script>
 </body>
 </html>
+
 
 
