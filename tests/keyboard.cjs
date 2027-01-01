@@ -141,5 +141,40 @@ context.edgeMove=pointer(4,244);mouseBefore=mouseCount();run('pointerDown(edgeDo
 run('videoPaused=true');context.edgeMove=pointer(42);context.edgeUp={...pointer(42),buttons:0};mouseBefore=mouseCount();run('pointerDown(edgeDown);pointerMove(edgeMove);pointerUp(edgeUp)');assert(state.sideControlsVisible);assert.equal(mouseCount(),mouseBefore);
 run("showView('homeView')");assert(!state.sideControlsVisible);assert(!state.menuOpen);
 assert.equal($('#specialKeyboardBtn').getAttribute('aria-controls'),'specialKeyboard');assert(html.includes('>FN +</button>'));assert(html.includes('🛠️'));
-console.log('OK: direct ABC/123 switching, host focus, typing, layouts, modifiers, viewport, permissions, hidden controls, edge gestures, edge taps and timeout.');
+
+// Device identity, rather than window width or touch support alone, controls the virtual UI.
+for(const [label,device,expected] of [
+  ['iPhone',{userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X)',platform:'iPhone',maxTouchPoints:5},true],
+  ['Android phone',{userAgent:'Mozilla/5.0 (Linux; Android 15; Pixel 9) Mobile',maxTouchPoints:5},true],
+  ['Android tablet',{userAgent:'Mozilla/5.0 (Linux; Android 15; SM-X710)',userAgentData:{mobile:false,platform:'Android'}},true],
+  ['iPad',{userAgent:'Mozilla/5.0 (iPad; CPU OS 18_5 like Mac OS X)',platform:'iPad'},true],
+  ['iPad desktop mode',{userAgent:'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) Version/18.5 Safari/605.1.15',platform:'MacIntel',maxTouchPoints:5},true],
+  ['Windows desktop',{userAgent:'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',platform:'Win32',maxTouchPoints:0},false],
+  ['Windows touch laptop',{userAgent:'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',userAgentData:{platform:'Windows',mobile:false},platform:'Win32',maxTouchPoints:10},false],
+  ['macOS',{userAgent:'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5)',platform:'MacIntel',maxTouchPoints:0},false],
+  ['Linux',{userAgent:'Mozilla/5.0 (X11; Linux x86_64)',platform:'Linux x86_64',maxTouchPoints:0},false]
+]){context.testDevice=device;assert.equal(run('virtualKeyboardDevice(testDevice)'),expected,label)}
+Object.assign(context.navigator,{userAgent:'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',platform:'Win32',maxTouchPoints:10});
+run("showView('sessionView');videoPaused=false;state.suppressRemoteKeyboard=false;syncVirtualKeyboardAvailability()");
+assert(!document.documentElement.classList.contains('virtual-keyboard-device'));
+for(const id of ['quickKeyboardBtn','specialKeyboardBtn','nativeKeyboardBtn','numericKeyboardBtn'])click($('#'+id));
+assert.equal(state.keyboardMode,'closed');assert(!visible('keyboardSheet'));
+assert.equal(run('openKeyboardForCursor(false,true)'),false);
+const desktopZoom=state.zoom;
+run('resolveTextFocus(true,false)');assert.equal(document.activeElement,$('#nativeKeyboardInput'));
+$('#nativeKeyboardInput').dispatch('beforeinput',{inputType:'insertText',data:'x'});
+assert.deepEqual(keys().slice(-2),[['x',true],['x',false]],'PC typing remains available through the native editing surface');
+run('resolveTextFocus(true,true)');assert.equal(document.activeElement,$('#numericKeyboardInput'));
+$('#numericKeyboardInput').dispatch('beforeinput',{inputType:'insertText',data:'9'});
+assert.deepEqual(keys().slice(-2),[['9',true],['9',false]]);
+assert.equal(state.zoom,desktopZoom,'desktop text focus must not trigger phone keyboard zoom');
+vv.height=440;run('syncKeyboardViewport()');
+assert.equal(state.keyboardMode,'closed');assert(!visible('keyboardSheet'));
+assert(!$('#sessionView').classList.contains('keyboard-docked'));assert(!$('#sessionView').classList.contains('keyboard-visible'));
+Object.assign(context.navigator,{userAgent:'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15)',platform:'MacIntel',maxTouchPoints:5});
+run('syncVirtualKeyboardAvailability()');assert(document.documentElement.classList.contains('virtual-keyboard-device'));
+click($('#quickKeyboardBtn'));assert(visible('keyboardSheet'));assert.equal(state.keyboardMode,'text');
+run('closeRemoteKeyboard()');
+console.log('OK: ABC/123, focus, typing, modifiers, viewport, permissions, edge gestures, timeout, mobile/tablet detection and PC input without virtual UI.');
+
 

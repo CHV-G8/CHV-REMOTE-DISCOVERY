@@ -72,12 +72,14 @@ main{padding:0 16px 92px;max-width:760px;margin:auto}
 .bottom-nav button span{font-size:21px;line-height:22px}
 .bottom-nav button.active{color:var(--accent);font-weight:650}
 .session-view{position:fixed;inset:var(--safe-top) 0 var(--safe-bottom);background:#05080b;z-index:40}
-.session-bar{height:58px;background:#0d1620;color:#fff;display:flex;align-items:center;gap:11px;padding:8px 12px}
+.session-bar{height:58px;background:var(--session-control-bg);color:var(--session-control-ink);display:flex;align-items:center;gap:11px;padding:8px 12px}
 .session-bar>div{flex:1;min-width:0;display:flex;flex-direction:column}
-.session-bar small{color:#9db0c2;font-size:11px;margin-top:2px}
+.session-bar small{color:var(--muted);font-size:11px;margin-top:2px}
 .round,.danger-small{border:0;color:#fff}
 .round{background:#1a2b3c;width:40px;height:40px;border-radius:50%;font-size:28px}
 .danger-small{background:#7d2530;border-radius:10px;padding:9px 10px;font-size:11px}
+.session-bar .round{background:var(--session-active-bg);color:var(--session-control-ink)}
+.session-bar .danger-small{background:var(--session-danger-bg);color:var(--session-danger-ink)}
 .screen-wrap{height:calc(100% - 58px - 72px);position:relative;overflow:hidden;touch-action:none;background:#020304}
 .screen-viewport{position:absolute;inset:0;overflow:visible}
 .screen-viewport img{position:absolute;left:0;top:0;max-width:none;max-height:none;width:100%;height:100%;object-fit:fill;user-select:none;-webkit-user-drag:none;pointer-events:none}
@@ -109,7 +111,7 @@ main{padding:0 16px 92px;max-width:760px;margin:auto}
 .remote-cursor svg{display:block;width:100%;height:100%;overflow:visible}
 
 .side-controls{position:absolute;left:max(0px,env(safe-area-inset-left));top:50%;transform:translateY(-50%);z-index:16;display:flex;flex-direction:column;gap:8px;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .16s ease}
-.side-control{position:static;display:grid;place-items:center;flex:0 0 44px;width:44px;height:44px;min-width:44px;min-height:44px;border:0;border-radius:0 14px 14px 0;padding:0;background:rgba(18,31,44,.86);color:#fff;font-size:24px;line-height:1;box-shadow:0 4px 18px #0005;backdrop-filter:blur(10px);touch-action:manipulation;pointer-events:auto}
+.side-control{position:static;display:grid;place-items:center;flex:0 0 44px;width:44px;height:44px;min-width:44px;min-height:44px;border:1px solid var(--session-control-border);border-radius:0 14px 14px 0;padding:0;background:var(--session-control-bg);color:var(--session-control-ink);font-size:24px;line-height:1;box-shadow:0 4px 18px var(--session-control-shadow);backdrop-filter:blur(10px);touch-action:manipulation;pointer-events:auto}
 .edge-handle span{display:block;line-height:1}
 .session-view.side-controls-visible:not(.session-menu-open) .side-controls{opacity:1;visibility:visible}
 .session-view:not(.side-controls-visible) .side-control,.session-view.session-menu-open .side-control{pointer-events:none}
@@ -117,10 +119,12 @@ main{padding:0 16px 92px;max-width:760px;margin:auto}
 .monitor-symbol{position:relative;display:block;width:32px;height:32px;flex:none}.monitor-symbol svg{display:block;width:100%;height:100%}.monitor-number{position:absolute;top:4px;left:4px;width:24px;height:17px;display:flex;align-items:center;justify-content:center;font-size:8px;line-height:1;font-weight:700;white-space:nowrap}.monitor-switch:disabled{opacity:.55}.monitor-switch:focus-visible{outline:2px solid #8cc8ff;outline-offset:2px}
 .edge-menu,.edge-submenu{position:absolute;left:12px;bottom:8%;z-index:17;display:flex;flex-direction:column-reverse;gap:10px;align-items:flex-start;pointer-events:auto}
 .edge-submenu{left:92px;bottom:22%;z-index:18}
-.edge-bubble{width:58px;height:58px;border-radius:50%;border:3px solid rgba(255,255,255,.92);background:#162332;color:#fff;box-shadow:0 6px 18px rgba(0,0,0,.38);display:flex;align-items:center;justify-content:center;position:relative;font-size:25px;padding:0}
-.edge-bubble small{position:absolute;left:66px;white-space:nowrap;background:rgba(6,12,18,.84);padding:5px 8px;border-radius:8px;font-size:10px;color:#fff;opacity:0;transform:translateX(-6px);transition:.16s}
+.edge-bubble{width:58px;height:58px;border-radius:50%;border:3px solid var(--session-control-border);background:var(--session-control-bg);color:var(--session-control-ink);box-shadow:0 6px 18px var(--session-control-shadow);display:flex;align-items:center;justify-content:center;position:relative;font-size:25px;padding:0}
+.edge-bubble small{position:absolute;left:66px;white-space:nowrap;background:var(--session-label-bg);padding:5px 8px;border-radius:8px;font-size:10px;color:var(--session-control-ink);opacity:0;transform:translateX(-6px);transition:.16s}
 .edge-bubble:active small,.edge-bubble:focus-visible small{opacity:1;transform:none}
-.edge-bubble.danger{background:#d8444b}.edge-bubble.accent{background:#111;color:#fff}.edge-bubble.active{background:#1377ee}
+.edge-bubble.danger{background:var(--session-danger-bg);color:var(--session-danger-ink)}
+.edge-bubble.accent,.edge-bubble.active{background:var(--session-active-bg);color:var(--session-active-ink)}
+.edge-bubble:focus-visible,.side-control:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .edge-menu:not(.hidden) .edge-bubble{animation:bubbleIn .16s ease both}
 .edge-menu:not(.hidden) .edge-bubble:nth-child(2){animation-delay:.02s}.edge-menu:not(.hidden) .edge-bubble:nth-child(3){animation-delay:.04s}.edge-menu:not(.hidden) .edge-bubble:nth-child(4){animation-delay:.06s}.edge-menu:not(.hidden) .edge-bubble:nth-child(5){animation-delay:.08s}.edge-menu:not(.hidden) .edge-bubble:nth-child(6){animation-delay:.10s}
 @keyframes bubbleIn{from{opacity:0;transform:translateX(-18px) scale(.78)}to{opacity:1;transform:none}}
@@ -134,9 +138,10 @@ main{padding:0 16px 92px;max-width:760px;margin:auto}
 .password-sheet-card input{width:100%;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:13px;padding:14px 13px;outline:none}
 .session-setting-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid #dce3e9}
 .session-setting-row select{max-width:190px;padding:9px 10px}
+.sheet-card .session-setting-row label{margin:0;font:inherit;color:inherit}
 .segmented{display:flex;background:#e1e7ed;padding:3px;border-radius:11px}.segmented button{border:0;background:transparent;padding:8px 12px;border-radius:8px}.segmented button.active{background:#fff;color:#1377ee;box-shadow:0 2px 6px rgba(0,0,0,.08)}
 .sheet-action{border:0;border-radius:12px;background:#fff;color:#0b1f33;padding:12px;font-weight:650}.danger-lite{color:#a82c35!important}
-.ctrl-shortcuts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;background:#1c2732;padding:8px;border-radius:12px}.ctrl-shortcuts button{border:0;border-radius:8px;background:#fff;color:#111;min-height:44px;font-size:14px}
+.ctrl-shortcuts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;background:var(--session-active-bg);padding:8px;border-radius:12px}.ctrl-shortcuts button{border:0;border-radius:8px;background:var(--session-control-bg);color:var(--session-control-ink);min-height:44px;font-size:14px}
 
 .session-view.immersive{position:fixed;inset:0!important;height:100dvh!important;padding:0!important;background:#000;z-index:100}
 .session-view.immersive .session-bar{display:none!important}
@@ -230,17 +235,17 @@ body.session-active #sessionView .native-keyboard-input.native-paste-ready{posit
 html.session-active:has(.native-keyboard-input.native-paste-ready),body.session-active:has(.native-keyboard-input.native-paste-ready){touch-action:auto!important;-webkit-touch-callout:default!important}
 
 /* One desktop context menu at the cursor; never displayed on touch devices. */
-.desktop-clipboard-menu{position:fixed;z-index:1200;min-width:210px;padding:5px;background:#172639;color:#f5f8ff;border:1px solid #405269;border-radius:8px;box-shadow:0 6px 24px #0008}
+.desktop-clipboard-menu{position:fixed;z-index:1200;min-width:210px;padding:5px;background:var(--session-control-bg);color:var(--session-control-ink);border:1px solid var(--session-control-border);border-radius:8px;box-shadow:0 6px 24px var(--session-control-shadow)}
 .desktop-clipboard-menu button{display:flex;align-items:center;justify-content:space-between;gap:20px;width:100%;padding:9px 10px;text-align:left;border:0;border-radius:4px;background:transparent;color:inherit;font:inherit;font-size:14px;cursor:pointer}
-.desktop-clipboard-menu button:hover,.desktop-clipboard-menu button:focus-visible{background:#344965;outline:none}.desktop-clipboard-menu span{color:#b3c3d6;font-size:12px}
+.desktop-clipboard-menu button:hover,.desktop-clipboard-menu button:focus-visible{background:var(--session-active-bg);outline:none}.desktop-clipboard-menu span{color:var(--muted);font-size:12px}
 
 /* Hide the physical local pointer only when the remote pointer is drawn. */
 @media (any-pointer:fine){body.session-active #screenWrap.mouse-mode.cursor-live{cursor:none!important}body.session-active #screenWrap.mouse-mode.cursor-live button,body.session-active #screenWrap.mouse-mode.cursor-live .edge-menu,body.session-active #screenWrap.mouse-mode.cursor-live .edge-menu *{cursor:pointer!important}}
 .desktop-clipboard-menu.touch-menu{min-width:220px;max-width:calc(100vw - 8px)}.desktop-clipboard-menu.touch-menu button{min-height:46px;padding:11px 12px;font-size:16px}.desktop-clipboard-menu.touch-menu span{font-size:12px}
 
 /* Aparência escolhida em Ajustes. A imagem remota não recebe filtros. */
-:root{color-scheme:light}
-:root[data-theme="dark"]{color-scheme:dark;--bg:#111216;--card:#202226;--ink:#f3f5f8;--muted:#aab5c2;--accent:#68aaff;--line:#414853}
+:root{color-scheme:light;--session-control-bg:#f7f9fc;--session-control-ink:#162b40;--session-control-border:#c6d1dc;--session-control-shadow:rgba(0,0,0,.22);--session-label-bg:rgba(250,252,255,.96);--session-active-bg:#d5e7ff;--session-active-ink:#074c98;--session-danger-bg:#ffe0e4;--session-danger-ink:#9d2033}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#111216;--card:#202226;--ink:#f3f5f8;--muted:#aab5c2;--accent:#68aaff;--line:#414853;--session-control-bg:#232c38;--session-control-ink:#eef4fb;--session-control-border:#596677;--session-control-shadow:rgba(0,0,0,.45);--session-label-bg:rgba(29,40,54,.96);--session-active-bg:#1e4778;--session-active-ink:#dceaff;--session-danger-bg:#592f3a;--session-danger-ink:#ffccd2}
 .card-title .connection-icon .connection-logo{width:28px;height:28px;object-fit:contain;display:block}
 .card-title .connection-icon .logo-dark{display:none}
 :root[data-theme="dark"] .card-title .connection-icon .logo-light{display:none}
@@ -320,8 +325,9 @@ html.session-active:has(.native-keyboard-input.native-paste-ready),body.session-
 }
 
 /* Teclado de acesso direto: controles acima do teclado nativo ou das teclas especiais. */
-.keyboard-shortcut.active{background:#1377ee}
-.keyboard-shortcut:focus-visible{outline:2px solid #8cc8ff;outline-offset:2px}
+.keyboard-shortcut.active{background:var(--session-active-bg);color:var(--session-active-ink)}
+.keyboard-shortcut:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+:root:not(.virtual-keyboard-device) #quickKeyboardBtn,:root:not(.virtual-keyboard-device) #menuKeyboardBtn,:root:not(.virtual-keyboard-device) #keyboardSheet{display:none!important}
 #keyboardSheet{inset:auto 0 var(--keyboard-dock-bottom,0px);padding:0 0 var(--safe-bottom);height:auto;background:#d4d9df;backdrop-filter:none;box-shadow:0 -8px 28px #0003}
 #keyboardSheet.native-visible{padding-bottom:0}
 #keyboardSheet .keyboard-card{width:min(920px,100%);max-height:calc(var(--keyboard-available-height,100dvh) - 88px);overflow:auto;overscroll-behavior:contain;border-radius:0;padding:0;background:#d4d9df;color:#182b40;box-shadow:none;touch-action:pan-y}
@@ -361,5 +367,6 @@ html.session-active:has(.native-keyboard-input.native-paste-ready),body.session-
 /* A sessão permanece limpa até o gesto na borda e a abertura das ferramentas. */
 .session-view:not(.side-controls-visible) .edge-menu,.session-view:not(.side-controls-visible) .edge-submenu{display:none!important}
 .session-view:not(.session-menu-open) .metrics,.session-view:not(.session-menu-open) .control-badge{display:none!important}
+
 
 

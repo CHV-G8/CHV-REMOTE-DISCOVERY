@@ -29,6 +29,7 @@ function applyTheme(theme){
   document.documentElement.dataset.theme=selected;
   const color=document.querySelector('meta[name="theme-color"]');
   if(color)color.setAttribute('content',selected==='dark'?'#111216':'#f3f6f9');
+  for(const id of ['theme','sessionTheme']){const select=$('#'+id);if(select)select.value=selected}
   return selected;
 }
 settings.theme=applyTheme(settings.theme);
@@ -786,6 +787,18 @@ function clickAt(p,button='left'){
   postInputRefresh(button==='right'?'right_click':'click');
   scheduleCursorProbeAfterMove();
 }
+function virtualKeyboardDevice(info=navigator){
+  const ua=info.userAgent||'',platform=info.userAgentData?.platform||info.platform||'';
+  return /Android|iPhone|iPad|iPod|Windows Phone/i.test(ua)||
+    /^(Android|iOS|iPadOS)$/i.test(platform)||
+    ((platform==='MacIntel'||/Macintosh/.test(ua))&&Number(info.maxTouchPoints)>1);
+}
+function syncVirtualKeyboardAvailability(){
+  const available=virtualKeyboardDevice();
+  document.documentElement.classList.toggle('virtual-keyboard-device',available);
+  if(!available&&state.keyboardMode!=='closed')closeRemoteKeyboard(false);
+  return available;
+}
 function keyboardInputFor(mode='text'){return mode==='numeric'?$('#numericKeyboardInput'):$('#nativeKeyboardInput')}
 function nativeKeyboardInputs(){return [keyboardInputFor('text'),keyboardInputFor('numeric')]}
 function currentKeyboardInput(){
@@ -793,7 +806,7 @@ function currentKeyboardInput(){
   return nativeKeyboardInputs().includes(active)?active:keyboardInputFor(state.keyboardMode);
 }
 function armKeyboardProbe(numeric=false){
-  if(state.keyboardMode==='special')return;
+  if(!virtualKeyboardDevice()||state.keyboardMode==='special')return;
   const input=keyboardInputFor(numeric?'numeric':'text');
   clearTimeout(state.focusProbeTimer);state.keyboardProbeArmed=true;
   // Never use inputmode=none here. iOS remembers the suppressed keyboard for the
@@ -814,7 +827,7 @@ function syncKeyboardViewport(){
   const session=$('#sessionView'),vv=window.visualViewport;
   if(!session)return false;
   // A native file picker, share sheet or browser resize is not a keyboard.
-  if(!vv||state.filePicker||state.suppressRemoteKeyboard||(document.activeElement!==currentKeyboardInput()&&state.keyboardMode!=='special')){
+  if(!virtualKeyboardDevice()||!vv||state.filePicker||state.suppressRemoteKeyboard||(document.activeElement!==currentKeyboardInput()&&state.keyboardMode!=='special')){
     clearKeyboardViewport();syncKeyboardDock(false);return false;
   }
   const covered=Math.max(0,window.innerHeight-(vv.height+vv.offsetTop));
@@ -831,7 +844,7 @@ function syncKeyboardViewport(){
 function syncKeyboardDock(nativeVisible=false){
   const dock=$('#keyboardSheet'),session=$('#sessionView');
   if(!dock||!session)return;
-  const open=state.connected&&inputAllowed()&&!state.filePicker&&!state.suppressRemoteKeyboard&&state.keyboardMode!=='closed';
+  const open=virtualKeyboardDevice()&&state.connected&&inputAllowed()&&!state.filePicker&&!state.suppressRemoteKeyboard&&state.keyboardMode!=='closed';
   dock.classList.toggle('hidden',!open);
   dock.classList.toggle('native-visible',open&&nativeVisible&&state.keyboardMode!=='special');
   $('#specialKeyboard').classList.toggle('hidden',state.keyboardMode!=='special');
@@ -869,7 +882,7 @@ function closeRemoteKeyboard(refresh=true){
   if(refresh&&state.connected)requestAnimationFrame(()=>{if(state.connected){clampPan();applyTransform();requestImmediateFrame('keyboard_closed')}});
 }
 function openSpecialKeyboard(){
-  if(!state.connected||!inputAllowed()||state.filePicker||state.localExport)return false;
+  if(!virtualKeyboardDevice()||!state.connected||!inputAllowed()||state.filePicker||state.localExport)return false;
   cancelPointerSequence();closeDesktopClipboardMenu();hideSideControls();closeAllSheets(true);
   state.suppressRemoteKeyboard=false;state.keyboardMode='special';state.keyboardManual=true;
   state.keyboardProbeArmed=false;clearTimeout(state.focusProbeTimer);clearTimeout(state.keyboardBlurTimer);clearKeyboardReframeTimers();
@@ -878,7 +891,7 @@ function openSpecialKeyboard(){
 }
 function nativeKeyboardFocused(){
   const input=currentKeyboardInput(),mode=input.getAttribute?.('inputmode')||input.inputMode;
-  if(mode==='none'||!state.connected||!inputAllowed()||state.filePicker||state.suppressRemoteKeyboard)return;
+  if(!virtualKeyboardDevice()||mode==='none'||!state.connected||!inputAllowed()||state.filePicker||state.suppressRemoteKeyboard)return;
   clearTimeout(state.keyboardBlurTimer);state.keyboardMode=mode==='numeric'?'numeric':'text';
   syncKeyboardViewport();
 }
@@ -892,7 +905,7 @@ function nativeKeyboardBlurred(){
 }
 function clearKeyboardReframeTimers(){for(const t of state.keyboardReframeTimers)clearTimeout(t);state.keyboardReframeTimers=[]}
 function focusRemoteFieldView(){
-  if(!state.connected||state.filePicker||state.suppressRemoteKeyboard)return;
+  if(!virtualKeyboardDevice()||!state.connected||state.filePicker||state.suppressRemoteKeyboard)return;
   syncKeyboardViewport();
   const wr=$('#screenWrap').getBoundingClientRect();
   if(wr.height<100)return;
@@ -916,12 +929,13 @@ function focusRemoteFieldView(){
 }
 function scheduleKeyboardReframe(){
   clearKeyboardReframeTimers();
+  if(!virtualKeyboardDevice())return;
   for(const ms of [0,60,150,280,460,700])state.keyboardReframeTimers.push(setTimeout(()=>{
     if(state.connected&&!state.pointers.size&&!state.dragging&&document.activeElement===currentKeyboardInput())focusRemoteFieldView();
   },ms));
 }
 function openKeyboardForCursor(numeric=false,force=false){
-  if(!state.connected||state.portableBlocked||state.filePicker||state.suppressRemoteKeyboard||state.remoteSelection||state.remoteMenuPending||state.keyboardMode==='special')return false;
+  if(!virtualKeyboardDevice()||!state.connected||state.portableBlocked||state.filePicker||state.suppressRemoteKeyboard||state.remoteSelection||state.remoteMenuPending||state.keyboardMode==='special')return false;
   const likely=force||state.cursorEditable||state.cursorShape==='ibeam';
   if(!likely)return false;
   clearTimeout(state.focusProbeTimer);state.keyboardProbeArmed=true;
@@ -1692,7 +1706,7 @@ function requestSharpFrame(){
 }
 
 function openNativeKeyboard(mode='text',automatic=false){
-  if(!inputAllowed()||!state.connected||state.filePicker||state.localExport)return false;
+  if(!virtualKeyboardDevice()||!inputAllowed()||!state.connected||state.filePicker||state.localExport)return false;
   cancelPointerSequence();closeDesktopClipboardMenu();hideSideControls();closeAllSheets(true);
   state.suppressRemoteKeyboard=false;state.keyboardMode=mode==='numeric'?'numeric':'text';state.keyboardManual=!automatic;
   state.keyboardProbeArmed=false;clearTimeout(state.focusProbeTimer);clearTimeout(state.keyboardBlurTimer);
@@ -2239,8 +2253,10 @@ $('#hideInstall').onclick=()=>{$('#installCard').style.display='none';store.set(
 $('#clearQuick').onclick=()=>{history=[];store.set('history',history);renderLists();refreshPresence()};
 $('#clearFavorites').onclick=()=>{favorites=[];store.set('favorites',favorites);renderLists();refreshPresence()};
 
-$('#theme').value=settings.theme;
-$('#theme').addEventListener('change',e=>{settings.theme=applyTheme(e.target.value);store.set('settings',settings)});
+for(const id of ['theme','sessionTheme']){
+  $('#'+id).value=settings.theme;
+  $('#'+id).addEventListener('change',e=>{settings.theme=applyTheme(e.target.value);store.set('settings',settings)});
+}
 $('#quality').value=settings.quality;$('#savePasswords').checked=settings.savePasswords;
 $('#autoAudio').checked=settings.autoAudio;$('#autoMic').checked=settings.autoMic;$('#pointerMode').value=settings.pointerMode;
 $('#sessionQuality').value=settings.quality;
@@ -2373,10 +2389,10 @@ window.addEventListener('blur',()=>{
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')leaveViewer();else {resumeSessionAudio();checkVideo();scheduleFilePickerReturn()}});
 window.addEventListener('pagehide',e=>{cancelPointerSequence();releaseModifiers();if(e.persisted||state.filePicker||state.localExport)return;try{state.ws?.close()}catch{}});
 window.addEventListener('pageshow',()=>{checkVideo();if(state.localExport)endLocalExport()});
-if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js?v=48.14',{updateViaCache:'none'}).then(reg=>reg.update()).catch(()=>{}));
+if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js?v=48.15',{updateViaCache:'none'}).then(reg=>reg.update()).catch(()=>{}));
 if(store.get('hideInstall',false))$('#installCard').style.display='none';
 
-renderLists();applyPointerMode(settings.pointerMode);renderCurrentPcStatus();updateConnectButton();
+syncVirtualKeyboardAvailability();renderLists();applyPointerMode(settings.pointerMode);renderCurrentPcStatus();updateConnectButton();
 const retryRelay=()=>{if(!state.connected&&!state.connecting&&document.visibilityState!=='hidden')refreshRelayHealth().then(updateConnectButton)};
 $('#relayBadge').addEventListener('click',()=>refreshRelayHealth());
 window.addEventListener('online',retryRelay);window.addEventListener('pageshow',retryRelay);window.addEventListener('focus',retryRelay);
@@ -2401,6 +2417,7 @@ if(window.visualViewport){
   window.visualViewport.addEventListener('scroll',updateVV);
   for(const input of nativeKeyboardInputs())input.addEventListener('blur',()=>setTimeout(()=>{syncKeyboardViewport();clampPan();applyTransform()},80));
 }
+
 
 
 
