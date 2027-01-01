@@ -16,7 +16,7 @@ const state={
   pendingFrame:null,frameDecoding:false,pendingMouseMove:null,mouseMoveRaf:0,decodeMs:0,profileKey:'',profileAt:0,videoTier:0,slowWindows:0,goodWindows:0,statAt:0,statFrames:0,statBytes:0,statPainted:0,metricAt:0,receiveFps:0,
   lastTapAt:0,lastTapPos:null,doubleTapDrag:false,focusProbeTimer:null,keyboardProbeArmed:false,
   interactionBurstTimer:null,interactionBurst:false,postInputTimers:[],
-  cursorShape:'arrow',cursorEditable:false,cursorNumeric:false,cursorProbeAt:0,cursorSettleTimer:null,
+  cursorShape:'arrow',cursorEditable:false,cursorNumeric:false,cursorProbeAt:0,cursorSettleTimer:null,cursorNative:null,cursorNativePending:null,
   remotePath:'',remoteParent:'',remoteEntries:[],remoteSelected:new Set(),receivedReady:[],
   remotePermissions:{audio:true,microphone:true,files:null,clipboard:false,full_control:false},keyboardReframeTimers:[],keyboardTarget:null,
   secureDesktop:false,portableBlocked:false,secureProbeTimers:[],filePicker:null,fileSelectionSocket:null,fileSelectionClipboard:false,clipboardRequest:0,clipboardKeyTimer:null,nativePasteAnchor:null,nativePasteArmed:false,nativePasteTimer:null,desktopClipboardTarget:null,remoteSelection:null,remoteMenuPending:false,remoteCopy:null,filePickerSerial:0,fileReturnTimers:[],suppressRemoteKeyboard:false,fileSending:false,captureBlob:null,captureUrl:null,localExport:false,localExportTimer:null,cadPending:false,cadTimer:null,cadDenied:false
@@ -63,6 +63,7 @@ function beginHostHandoff(waitPermission=false,liveVideo=false){
   if(waitPermission)hostHandoff.awaitPermission=true;
   if(liveVideo)hostHandoff.liveVideo=true;
   if(!hostHandoff.active){
+    clearNativeCursor();
     hostHandoff.active=true;hostHandoff.socket=state.ws;
     hostHandoff.timer=setTimeout(()=>{
       if(hostHandoff.active&&hostHandoff.socket===state.ws){
@@ -370,6 +371,7 @@ function schedulePresence(){
 
 async function connect(){
   if(state.connecting||state.connected)return;
+  clearNativeCursor();
   clearHostHandoff();
   resetMonitorSelection();
   const code=cleanId($('#remoteId').value),secret=$('#remotePassword').value;
@@ -455,7 +457,7 @@ function handleMessage(e,code,secret,timeout){
       // Desktop hover shape is authoritative from cursor_state, not text focus.
       if(!touchClipboardDevice()&&!state.secureDesktop&&o.secure_desktop!==true)return;
       const editable=o.editable!==false&&o.focused!==false;
-      applyCursorState({shape:o.shape||(editable?'ibeam':state.cursorShape),editable,numeric:!!o.numeric,secure_desktop:o.secure_desktop,portable_blocked:o.portable_blocked});
+      applyCursorState({...o,shape:o.shape||(editable?'ibeam':state.cursorShape),editable,numeric:!!o.numeric});
       resolveTextFocus(editable,!!o.numeric);
       return;
     }
@@ -560,6 +562,7 @@ function clearDecoder(){
   state.slowWindows=state.goodWindows=0;
 }
 function resetVideo(){
+  clearNativeCursor();
   closeDesktopClipboardMenu();disarmNativePaste();
   cancelLocalPaste();clearRemoteCopy();clickCount=keyCount=nextControlCheck=0;
   stopAudioSources();state.audioPacketAt=state.audioRequestAt=0;state.decodeMs=0;state.profileKey='';state.profileAt=0;state.videoTier=0;
@@ -964,11 +967,12 @@ function probeTextFocus(p,alreadyOpened=false){
 function resolveTextFocus(editable,numeric=false){
   if(videoPaused||state.filePicker||state.suppressRemoteKeyboard||state.remoteSelection||state.remoteMenuPending||state.pointers.size||state.dragging||state.pinchActive)return;
   clearTimeout(state.focusProbeTimer);
-  if(!editable){state.keyboardProbeArmed=false;state.keyboardTarget=null;state.nativePasteAnchor=null;if(state.cursorShape==='ibeam')applyCursorState({shape:'arrow',editable:false});if(!state.keyboardManual)try{currentKeyboardInput().blur()}catch{};return}
+  if(!editable){state.keyboardProbeArmed=false;state.keyboardTarget=null;state.nativePasteAnchor=null;if(state.cursorShape==='ibeam'&&!state.cursorNative&&!state.cursorNativePending)applyCursorState({shape:'arrow',editable:false});if(!state.keyboardManual)try{currentKeyboardInput().blur()}catch{};return}
   if(state.keyboardMode==='special')return;
   const numericMode=state.keyboardManual?state.keyboardMode==='numeric':!!numeric;
   const input=keyboardInputFor(numericMode?'numeric':'text');
-  state.keyboardProbeArmed=false;state.cursorEditable=true;state.cursorNumeric=!!numeric;applyCursorState({shape:'ibeam',editable:true,numeric:!!numeric});
+  state.keyboardProbeArmed=false;state.cursorEditable=true;state.cursorNumeric=!!numeric;
+  if(!state.cursorNative&&!state.cursorNativePending)applyCursorState({shape:'ibeam',editable:true,numeric:!!numeric});
   focusRemoteFieldView();scheduleKeyboardReframe();
   input.setAttribute('inputmode',numericMode?'numeric':'text');
   // Do not destroy the native paste menu on repeated host focus reports.
@@ -1213,16 +1217,72 @@ function applyPointerMode(mode){
 // Windows-style vector cursors; hotspots are in the same 32px coordinate space.
 const CURSOR_ART={"arrow":{"hot":[2,2],"body":"<path d=\"M2 2L2 26L8.2 19.8L12.9 29.1L16.1 27.5L11.6 18.4L20.2 18.4Z\" fill=\"#fff\" stroke=\"#343434\" stroke-width=\"1.05\" stroke-linejoin=\"miter\" stroke-miterlimit=\"2\"/>"},"ibeam":{"hot":[16,16],"body":"<path d=\"M10.6 3.2Q12.3 4 16 4Q19.7 4 21.4 3.2M16 4V28M10.6 28.8Q12.3 28 16 28Q19.7 28 21.4 28.8\" fill=\"none\" stroke=\"#fff\" stroke-width=\"2.7\" stroke-linecap=\"round\"/><path d=\"M10.6 3.2Q12.3 4 16 4Q19.7 4 21.4 3.2M16 4V28M10.6 28.8Q12.3 28 16 28Q19.7 28 21.4 28.8\" fill=\"none\" stroke=\"#242424\" stroke-width=\"1.15\" stroke-linecap=\"round\"/>"},"hand":{"hot":[11.5,2],"body":"<path d=\"M11.5 2C10.1 1.9 9.4 3 9.4 4.5V17.3L5.9 14.5C4.5 13.5 2.9 13.7 2.4 15.1C1.9 16.3 2.7 17.5 3.8 18.8L9.7 25.6C11.5 28.1 14.7 30 18.1 30C23.9 29.8 26.7 26 27.1 21.3L27.1 13.3C27 11.2 25.6 10.1 23.6 10.7L23.6 9.8C23.5 7.9 21.5 7 19.5 7.9L19.5 7C19.4 5 16.6 4.5 14.3 5.5V4.6C14.3 2.6 13.1 1.9 11.5 2Z\" fill=\"#fff\" stroke=\"#343434\" stroke-width=\"1.1\" stroke-linejoin=\"round\"/><path d=\"M14.3 5.5V13.9M19.5 7.9V14.3M23.6 10.7V15.2\" fill=\"none\" stroke=\"#343434\" stroke-width=\".95\" stroke-linecap=\"round\"/>"},"size_we":{"hot":[16,16],"body":"<path d=\"M2 16L8 10.1V13.6H24V10.1L30 16L24 21.9V18.4H8V21.9Z\" fill=\"#fff\" stroke=\"#343434\" stroke-width=\"1.05\" stroke-linejoin=\"miter\" stroke-miterlimit=\"2\"/>"},"size_ns":{"hot":[16,16],"body":"<path d=\"M2 16L8 10.1V13.6H24V10.1L30 16L24 21.9V18.4H8V21.9Z\" transform=\"rotate(90 16 16)\" fill=\"#fff\" stroke=\"#343434\" stroke-width=\"1.05\" stroke-linejoin=\"miter\" stroke-miterlimit=\"2\"/>"},"size_nwse":{"hot":[16,16],"body":"<path d=\"M2 16L8 10.1V13.6H24V10.1L30 16L24 21.9V18.4H8V21.9Z\" transform=\"rotate(45 16 16)\" fill=\"#fff\" stroke=\"#343434\" stroke-width=\"1.05\" stroke-linejoin=\"miter\" stroke-miterlimit=\"2\"/>"},"size_nesw":{"hot":[16,16],"body":"<path d=\"M2 16L8 10.1V13.6H24V10.1L30 16L24 21.9V18.4H8V21.9Z\" transform=\"rotate(-45 16 16)\" fill=\"#fff\" stroke=\"#343434\" stroke-width=\"1.05\" stroke-linejoin=\"miter\" stroke-miterlimit=\"2\"/>"},"size_all":{"hot":[16,16],"body":"<path d=\"M16 1L23 8H19V13H24V9L31 16L24 23V19H19V24H23L16 31L9 24H13V19H8V23L1 16L8 9V13H13V8H9Z\" fill=\"#fff\" stroke=\"#171717\" stroke-width=\"1.15\" stroke-linejoin=\"round\"/>"},"cross":{"hot":[16,16],"body":"<path d=\"M16 2V30M2 16H30\" stroke=\"#fff\" stroke-width=\"3\" fill=\"none\"/><path d=\"M16 2V30M2 16H30\" stroke=\"#171717\" stroke-width=\"1.4\" fill=\"none\"/>"},"wait":{"hot":[16,16],"body":"<circle cx=\"16\" cy=\"16\" r=\"11\" fill=\"none\" stroke=\"#fff\" stroke-width=\"5\"/><circle cx=\"16\" cy=\"16\" r=\"11\" fill=\"none\" stroke=\"#b2deff\" stroke-width=\"3.2\"/><path d=\"M16 5A11 11 0 0 1 27 16\" fill=\"none\" stroke=\"#087bd0\" stroke-width=\"3.2\" stroke-linecap=\"round\"/>"},"appstarting":{"hot":[2,2],"body":"<path d=\"M2 2L2 26L8.2 19.8L12.9 29.1L16.1 27.5L11.6 18.4L20.2 18.4Z\" fill=\"#fff\" stroke=\"#343434\" stroke-width=\"1.05\" stroke-linejoin=\"miter\" stroke-miterlimit=\"2\"/><circle cx=\"24\" cy=\"24\" r=\"5.5\" fill=\"#fff\" stroke=\"#a7d8fa\" stroke-width=\"2.2\"/><path d=\"M24 18.5A5.5 5.5 0 0 1 29.5 24\" fill=\"none\" stroke=\"#087bd0\" stroke-width=\"2.2\" stroke-linecap=\"round\"/>"}};
 function cursorArt(shape){return Object.prototype.hasOwnProperty.call(CURSOR_ART,shape)?CURSOR_ART[shape]:CURSOR_ART.arrow}
+CURSOR_ART.up={hot:[16,2],body:'<path d="M16 2L7 13H12V30H20V13H25Z" fill="#fff" stroke="#242424" stroke-width="1.2"/>'};
+CURSOR_ART.forbidden={hot:[16,16],body:'<circle cx="16" cy="16" r="12" fill="#fff" stroke="#242424" stroke-width="2.5"/><path d="M8 8L24 24" stroke="#242424" stroke-width="3"/>'};
+CURSOR_ART.help={hot:[2,2],body:CURSOR_ART.arrow.body+'<circle cx="24" cy="9" r="7" fill="#fff" stroke="#242424"/><path d="M21.5 7Q21.5 3.8 24 4Q28 4.5 25 8L24 9V10M24 12V13" fill="none" stroke="#242424" stroke-width="1.6"/>'};
 function cursorMarkup(shape){return '<svg viewBox="0 0 32 32" aria-hidden="true">'+cursorArt(shape).body+'</svg>'}
-function cursorMetrics(shape,zoom){
+function cursorMetrics(shape,zoom,native=null){
   const z=Math.max(1,Math.min(4,Number(zoom)||1)),size=Math.round(30/(1+.16*(z-1))*10)/10;
+  if(native){
+    const scale=size/Math.max(native.w,native.h);
+    return {size,width:native.w*scale,height:native.h*scale,hotX:native.hot_x*scale,hotY:native.hot_y*scale};
+  }
   const hot=cursorArt(shape).hot;
-  return {size,hotX:hot[0]*size/32,hotY:hot[1]*size/32};
+  return {size,width:size,height:size,hotX:hot[0]*size/32,hotY:hot[1]*size/32};
+}
+function readNativeCursor(value){
+  // The Windows host sends a small PNG and its original click hotspot, not a URL.
+  if(!value||typeof value!=='object')return null;
+  const {png,w,h,hot_x,hot_y}=value;
+  if(![w,h,hot_x,hot_y].every(Number.isInteger)||w<1||h<1||w>96||h>96||hot_x<0||hot_y<0||hot_x>=w||hot_y>=h)return null;
+  if(typeof png!=='string'||png.length>53336||png.length%4||!/^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(png))return null;
+  try{
+    const bytes=atob(png),u32=offset=>bytes.charCodeAt(offset)*16777216+bytes.charCodeAt(offset+1)*65536+bytes.charCodeAt(offset+2)*256+bytes.charCodeAt(offset+3);
+    if(bytes.length<33||bytes.length>40000||bytes.slice(0,8)!=='\x89PNG\r\n\x1a\n'||u32(8)!==13||bytes.slice(12,16)!=='IHDR'||u32(16)!==w||u32(20)!==h)return null;
+  }catch{return null}
+  return {src:'data:image/png;base64,'+png,w,h,hot_x,hot_y};
+}
+function sameNativeCursor(a,b){return !!a&&!!b&&a.src===b.src&&a.w===b.w&&a.h===b.h&&a.hot_x===b.hot_x&&a.hot_y===b.hot_y}
+function renderCursorArt(){
+  const c=$('#mouseCursor'),native=state.cursorNative;
+  if(native){
+    if(c.firstElementChild!==native.image)c.replaceChildren(native.image);
+    c.dataset.source='windows';
+  }else if(c.dataset.source!=='vector'||c.dataset.shape!==state.cursorShape){
+    c.innerHTML=cursorMarkup(state.cursorShape);c.dataset.source='vector';
+  }
+  c.dataset.shape=state.cursorShape;
+}
+function clearNativeCursor(){
+  const pending=state.cursorNativePending;
+  if(pending)pending.image.onload=pending.image.onerror=null;
+  state.cursorNativePending=null;state.cursorNative=null;renderCursorArt();updateCursorVisual();
+}
+function receiveNativeCursor(value){
+  const native=readNativeCursor(value);
+  if(!native){clearNativeCursor();return}
+  if((state.cursorNative?.socket===state.ws&&sameNativeCursor(native,state.cursorNative))||
+     (state.cursorNativePending?.socket===state.ws&&sameNativeCursor(native,state.cursorNativePending)))return;
+  clearNativeCursor();
+  const image=document.createElement('img'),pending={...native,image,socket:state.ws};
+  image.alt='';image.draggable=false;image.setAttribute('aria-hidden','true');
+  state.cursorNativePending=pending;
+  const current=()=>state.cursorNativePending===pending&&state.connected&&state.ws===pending.socket&&!state.secureDesktop&&!state.portableBlocked&&!hostHandoff.active;
+  image.onload=()=>{
+    if(!current())return;
+    if(image.naturalWidth!==native.w||image.naturalHeight!==native.h){clearNativeCursor();updateCursorVisual();return}
+    image.onload=image.onerror=null;state.cursorNativePending=null;state.cursorNative=pending;
+    renderCursorArt();updateCursorVisual();
+  };
+  image.onerror=()=>{if(current()){clearNativeCursor();updateCursorVisual()}};
+  image.src=native.src;
 }
 function normalizeCursorShape(value){
   const raw=String(value||'arrow').toLowerCase().replace(/[\s-]+/g,'_').replace(/^idc_/,'');
   const aliases={default:'arrow',normal:'arrow',pointer:'hand',link:'hand',hand2:'hand',text:'ibeam',i_beam:'ibeam',beam:'ibeam',busy:'wait',loading:'wait',progress:'appstarting',working:'appstarting',crosshair:'cross',sizewe:'size_we',ew_resize:'size_we',e_resize:'size_we',w_resize:'size_we',col_resize:'size_we',sizens:'size_ns',ns_resize:'size_ns',n_resize:'size_ns',s_resize:'size_ns',row_resize:'size_ns',sizeall:'size_all',move:'size_all',sizenwse:'size_nwse',nwse_resize:'size_nwse',nw_resize:'size_nwse',se_resize:'size_nwse',sizenesw:'size_nesw',nesw_resize:'size_nesw',ne_resize:'size_nesw',sw_resize:'size_nesw',32512:'arrow',32513:'ibeam',32514:'wait',32515:'cross',32642:'size_nwse',32643:'size_nesw',32644:'size_we',32645:'size_ns',32646:'size_all',32649:'hand',32650:'appstarting'};
   const shape=Object.prototype.hasOwnProperty.call(aliases,raw)?aliases[raw]:raw;
+  const additional={32516:'up',32648:'forbidden',32651:'help',up_arrow:'up',not_allowed:'forbidden',no:'forbidden'};
+  if(Object.prototype.hasOwnProperty.call(additional,shape))return additional[shape];
   return Object.prototype.hasOwnProperty.call(CURSOR_ART,shape)?shape:'arrow';
 }
 function resetRemoteInputStateForDesktopTransition(){
@@ -1250,9 +1310,13 @@ function applyCursorState(o){
   const changed=nextSecure!==state.secureDesktop||nextPortable!==state.portableBlocked;
   if(changed&&!nextSecure&&!nextPortable)beforeChange=null;
   state.secureDesktop=nextSecure;state.portableBlocked=nextPortable;
+  const shapeChanged=shape!==state.cursorShape;
   state.cursorShape=shape;state.cursorEditable=!nextPortable&&!!(o?.editable||shape==='ibeam');state.cursorNumeric=!!o?.numeric;
   if(nextPortable){state.cursorShape='arrow';state.cursorEditable=false}
-  const c=$('#mouseCursor');if(c.dataset.shape!==state.cursorShape){c.dataset.shape=state.cursorShape;c.innerHTML=cursorMarkup(state.cursorShape)}updateCursorVisual();
+  if(nextSecure||nextPortable||hostHandoff.active||o?.interactive_desktop===false)clearNativeCursor();
+  else if(Object.prototype.hasOwnProperty.call(o||{},'native_cursor'))receiveNativeCursor(o.interactive_desktop===true?o.native_cursor:null);
+  else if(shapeChanged)clearNativeCursor();
+  renderCursorArt();updateCursorVisual();
   if(changed&&state.connected)waitForVideo(nextSecure?'Tela de segurança do Windows • Aguardando imagem…':'Retomando a imagem…');
   if(changed&&nextSecure&&!nextPortable)scheduleSecureCursorProbe();
 }
@@ -1276,10 +1340,10 @@ function updateCursorVisual(){
   $('#screenWrap').classList.toggle('cursor-live',live);
   if(settings.pointerMode!=='mouse')return;
   const g=remoteImageGeometry(fitImageBase(),state.zoom,state.panX,state.panY),c=$('#mouseCursor');
-  const m=cursorMetrics(state.cursorShape,state.zoom);
-  const left=(g.left+state.cursor.x*g.width-m.hotX)+'px',top=(g.top+state.cursor.y*g.height-m.hotY)+'px',size=m.size+'px';
-  if(c.style.width!==size)c.style.width=size;
-  if(c.style.height!==size)c.style.height=size;
+  const m=cursorMetrics(state.cursorShape,state.zoom,state.cursorNative);
+  const left=(g.left+state.cursor.x*g.width-m.hotX)+'px',top=(g.top+state.cursor.y*g.height-m.hotY)+'px',width=m.width+'px',height=m.height+'px';
+  if(c.style.width!==width)c.style.width=width;
+  if(c.style.height!==height)c.style.height=height;
   if(c.style.left!==left)c.style.left=left;
   if(c.style.top!==top)c.style.top=top;
 }
@@ -2389,7 +2453,7 @@ window.addEventListener('blur',()=>{
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')leaveViewer();else {resumeSessionAudio();checkVideo();scheduleFilePickerReturn()}});
 window.addEventListener('pagehide',e=>{cancelPointerSequence();releaseModifiers();if(e.persisted||state.filePicker||state.localExport)return;try{state.ws?.close()}catch{}});
 window.addEventListener('pageshow',()=>{checkVideo();if(state.localExport)endLocalExport()});
-if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js?v=48.15',{updateViaCache:'none'}).then(reg=>reg.update()).catch(()=>{}));
+if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js?v=48.16',{updateViaCache:'none'}).then(reg=>reg.update()).catch(()=>{}));
 if(store.get('hideInstall',false))$('#installCard').style.display='none';
 
 syncVirtualKeyboardAvailability();renderLists();applyPointerMode(settings.pointerMode);renderCurrentPcStatus();updateConnectButton();
@@ -2417,6 +2481,7 @@ if(window.visualViewport){
   window.visualViewport.addEventListener('scroll',updateVV);
   for(const input of nativeKeyboardInputs())input.addEventListener('blur',()=>setTimeout(()=>{syncKeyboardViewport();clampPan();applyTransform()},80));
 }
+
 
 
 

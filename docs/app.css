@@ -221,9 +221,10 @@ body.session-active #screenWrap{touch-action:none!important;cursor:default!impor
 
 .capture-card #capturePreview{display:block;width:100%;max-height:60dvh;object-fit:contain;background:#080d14;border-radius:10px;margin:0 0 12px}.capture-card .primary{width:100%}
 
-/* R26: reference-traced vector cursor at exact hotspot, sized by zoom rather than image scaling. */
+/* Native Windows cursor art (including application cursors), with a vector fallback. */
 .remote-cursor{position:absolute;left:50%;top:50%;width:32px;height:32px;z-index:5;font-size:0;line-height:1;transform:none;filter:none;pointer-events:none;display:none}
-.remote-cursor svg{display:block;width:100%;height:100%;overflow:visible}
+.remote-cursor svg,.remote-cursor img{display:block;width:100%;height:100%;overflow:visible}
+.remote-cursor img{max-width:none;max-height:none;object-fit:contain;user-select:none;-webkit-user-drag:none}
 .screen-wrap.mouse-mode .remote-cursor{display:block}
 
 
@@ -367,6 +368,7 @@ html.session-active:has(.native-keyboard-input.native-paste-ready),body.session-
 /* A sessão permanece limpa até o gesto na borda e a abertura das ferramentas. */
 .session-view:not(.side-controls-visible) .edge-menu,.session-view:not(.side-controls-visible) .edge-submenu{display:none!important}
 .session-view:not(.session-menu-open) .metrics,.session-view:not(.session-menu-open) .control-badge{display:none!important}
+
 
 
 
