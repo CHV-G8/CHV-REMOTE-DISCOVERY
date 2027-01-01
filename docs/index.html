@@ -19,7 +19,7 @@
   <link rel="manifest" href="manifest.webmanifest?v=11">
   <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png?v=11">
   <link rel="icon" type="image/png" href="icon-180.png?v=11">
-  <link rel="stylesheet" href="app.css?v=48.12">
+  <link rel="stylesheet" href="app.css?v=48.13">
 </head>
 <body>
   <div id="app">
@@ -73,13 +73,13 @@
             <select id="pointerMode"><option value="mouse">Mouse</option><option value="touch">Touch Screen</option></select>
           </div>
         </div>
-        <div class="card about"><strong>CHV Remote Web App</strong><p>Versão PWA 3.4.13 • CHV Soluções em TI todos os direitos reservados.</p></div>
+        <div class="card about"><strong>CHV Remote Web App</strong><p>Versão PWA 3.4.14 • CHV Soluções em TI todos os direitos reservados.</p></div>
       </section>
 
       <section id="sessionView" class="view session-view">
         <div class="session-bar">
           <button id="backSession" class="round" aria-label="Voltar">‹</button>
-          <div><strong id="sessionTitle">CHV Remote</strong><small id="sessionMeta">Conectando…</small><small id="webVersion" style="font-size:10px;opacity:.8">WEB R48.12</small></div>
+          <div><strong id="sessionTitle">CHV Remote</strong><small id="sessionMeta">Conectando…</small><small id="webVersion" style="font-size:10px;opacity:.8">WEB R48.13</small></div>
           <button id="disconnectBtn" class="danger-small">Desconectar</button>
         </div>
 
@@ -94,6 +94,7 @@
           <div class="metrics"><span id="fpsMetric">0 FPS</span><span id="mbpsMetric">0 Mbps</span></div>
           <div id="zoomBadge" class="zoom-badge hidden">100%</div>
           <div id="controlBadge" class="control-badge">Mouse</div>
+          <button id="quickKeyboardBtn" class="keyboard-shortcut" type="button" aria-label="Abrir teclado" aria-controls="keyboardSheet" aria-expanded="false" title="Teclado"><span aria-hidden="true">⌨️</span></button>
           <button id="edgeHandle" class="edge-handle" aria-label="Abrir menu da sessão"><span></span></button>
           <button id="monitorSwitchBtn" class="monitor-switch hidden" type="button" aria-label="Trocar monitor" title="Trocar monitor">
             <span class="monitor-symbol" aria-hidden="true">
@@ -154,28 +155,25 @@
       </div>
     </div>
 
-    <div id="keyboardSheet" class="sheet keyboard-sheet hidden">
+    <div id="keyboardSheet" class="sheet keyboard-sheet hidden" role="region" aria-label="Teclado remoto">
       <div class="sheet-card keyboard-card">
-        <div class="sheet-head"><strong>Teclado remoto</strong><button data-close-sheet="keyboardSheet">Fechar</button></div>
-        <div class="keyboard-top-actions">
-          <button id="nativeKeyboardBtn" class="sheet-action">⌨ Teclado do celular</button>
-          <button id="numericKeyboardBtn" class="sheet-action">123 Números</button>
-          <button id="keyboardCadBtn" class="sheet-action danger-lite">Ctrl + Alt + Del</button>
+        <div class="keyboard-toolbar">
+          <div class="keyboard-modes" role="group" aria-label="Tipo de teclado">
+            <button id="nativeKeyboardBtn" type="button" data-keyboard-mode="text" aria-pressed="false" title="Teclado de digitação"><span aria-hidden="true">⌨</span> ABC</button>
+            <button id="numericKeyboardBtn" type="button" data-keyboard-mode="numeric" aria-pressed="false" title="Teclado numérico">123</button>
+            <button id="specialKeyboardBtn" type="button" data-keyboard-mode="special" aria-pressed="false" aria-controls="specialKeyboard"><span aria-hidden="true">Fn</span> Especiais</button>
+          </div>
+          <span id="keyboardModifiersStatus" class="keyboard-modifiers hidden" aria-live="polite"></span>
+          <button id="keyboardHideBtn" class="keyboard-hide" type="button" aria-label="Recolher teclado" title="Recolher teclado">
+            <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="26" height="17" rx="2"/><path d="M7 7h1m4 0h1m4 0h1m4 0h1M7 11h1m4 0h1m4 0h1m4 0h1M8 16h16M10 25l6 5 6-5"/></svg>
+          </button>
         </div>
-        <div id="specialKeyboard" class="special-keyboard">
-          <div class="key-row function-row">
-            <button data-key="escape">Esc</button><button data-key="f1">F1</button><button data-key="f2">F2</button><button data-key="f3">F3</button><button data-key="f4">F4</button><button data-key="f5">F5</button><button data-key="f6">F6</button>
-          </div>
-          <div class="key-row function-row">
-            <button data-key="f7">F7</button><button data-key="f8">F8</button><button data-key="f9">F9</button><button data-key="f10">F10</button><button data-key="f11">F11</button><button data-key="f12">F12</button><button data-key="backspace">⌫</button>
-          </div>
-          <div class="key-grid">
-            <button data-key="tab">Tab</button><button data-key="enter">Enter</button><button data-key="insert">Ins</button><button data-key="home">Home</button><button data-key="page up">PgUp</button>
-            <button data-key="delete">Del</button><button data-key="end">End</button><button data-key="page down">PgDn</button><button data-key="print screen">PrtSc</button><button data-key="scroll lock">ScrLk</button><button data-key="num lock">NumLk</button>
-          </div>
-          <div class="key-row arrows-row"><span></span><button data-key="up">↑</button><span></span><button data-key="left">←</button><button data-key="down">↓</button><button data-key="right">→</button></div>
-          <div class="modifier-row">
-            <button id="ctrlKeyBtn" data-modifier="ctrl">Ctrl</button><button data-modifier="shift">Shift</button><button data-modifier="alt">Alt</button><button data-modifier="cmd">Win</button><button data-modifier="altgr">Alt Gr</button>
+        <div id="specialKeyboard" class="special-keyboard hidden">
+          <div class="remote-key-grid">
+            <button type="button" data-key="escape">Esc</button><button type="button" class="key-function" data-key="f1">F1</button><button type="button" class="key-function" data-key="f2">F2</button><button type="button" class="key-function" data-key="f3">F3</button><button type="button" class="key-function" data-key="f4">F4</button><button type="button" class="key-edit" data-key="backspace" aria-label="Apagar para trás">⌫</button><button type="button" class="key-navigation" data-key="insert">Ins</button><button type="button" class="key-navigation" data-key="home">Home</button><button type="button" class="key-navigation" data-key="page up">PgUp</button>
+            <button type="button" class="key-edit" data-key="tab">Tab</button><button type="button" class="key-function" data-key="f5">F5</button><button type="button" class="key-function" data-key="f6">F6</button><button type="button" class="key-function" data-key="f7">F7</button><button type="button" class="key-function" data-key="f8">F8</button><button type="button" class="key-edit" data-key="enter">Enter</button><button type="button" class="key-navigation" data-key="delete">Del</button><button type="button" class="key-navigation" data-key="end">End</button><button type="button" class="key-navigation" data-key="page down">PgDn</button>
+            <button type="button" class="key-edit" data-key=" " aria-label="Espaço">␣</button><button type="button" class="key-function" data-key="f9">F9</button><button type="button" class="key-function" data-key="f10">F10</button><button type="button" class="key-function" data-key="f11">F11</button><button type="button" class="key-function" data-key="f12">F12</button><button type="button" class="key-arrow" data-key="up" aria-label="Seta para cima">↑</button><button type="button" class="key-navigation" data-key="print screen">PrtSc</button><button type="button" class="key-navigation" data-key="scroll lock">ScrLk</button><button type="button" class="key-navigation" data-key="num lock">NumLk</button>
+            <button type="button" data-modifier="shift" aria-pressed="false">Shift</button><button id="ctrlKeyBtn" type="button" data-modifier="ctrl" aria-pressed="false">Ctrl</button><button type="button" data-modifier="alt" aria-pressed="false">Alt</button><button type="button" data-modifier="cmd" aria-pressed="false">Win</button><button type="button" class="key-arrow" data-key="left" aria-label="Seta para esquerda">←</button><button type="button" class="key-arrow" data-key="down" aria-label="Seta para baixo">↓</button><button type="button" class="key-arrow" data-key="right" aria-label="Seta para direita">→</button><button type="button" data-modifier="altgr" aria-pressed="false">Alt Gr</button><button id="keyboardCadBtn" type="button" class="danger-lite" title="Ctrl + Alt + Del" aria-label="Ctrl + Alt + Del">Ctrl Alt Del</button>
           </div>
           <div id="ctrlShortcutMenu" class="ctrl-shortcuts hidden"><button data-chord="c">Copiar</button><button data-chord="v" title="Ctrl+V do Windows remoto">Colar Windows</button><button data-chord="x">Recortar</button></div>
         </div>
@@ -216,7 +214,8 @@
     </div>
     <div id="toast" class="toast hidden"></div>
   </div>
-  <script src="app.js?v=48.12"></script>
+  <script src="app.js?v=48.13"></script>
 </body>
 </html>
+
 

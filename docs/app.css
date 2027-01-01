@@ -134,16 +134,7 @@ main{padding:0 16px 92px;max-width:760px;margin:auto}
 .session-setting-row select{max-width:190px;padding:9px 10px}
 .segmented{display:flex;background:#e1e7ed;padding:3px;border-radius:11px}.segmented button{border:0;background:transparent;padding:8px 12px;border-radius:8px}.segmented button.active{background:#fff;color:#1377ee;box-shadow:0 2px 6px rgba(0,0,0,.08)}
 .sheet-action{border:0;border-radius:12px;background:#fff;color:#0b1f33;padding:12px;font-weight:650}.danger-lite{color:#a82c35!important}
-.keyboard-card{max-width:920px}
-.keyboard-top-actions{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:10px}.keyboard-top-actions #keyboardCadBtn{grid-column:1/-1}
-.special-keyboard{display:flex;flex-direction:column;gap:7px;background:#d4d9df;padding:9px;border-radius:15px}
-.key-row{display:grid;gap:6px}.function-row{grid-template-columns:repeat(7,1fr)}
-.key-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
-.key-row button,.key-grid button,.modifier-row button,.ctrl-shortcuts button{border:0;border-radius:8px;background:#fff;color:#111;min-height:42px;font-weight:600;font-size:12px;box-shadow:0 1px 1px rgba(0,0,0,.14)}
-.function-row button{background:#86add4}.key-grid button:nth-child(n+3){background:#fff58e}
-.arrows-row{grid-template-columns:repeat(3,1fr);max-width:330px;margin:auto;width:100%}.arrows-row button{background:#ff6868}.arrows-row span:first-child{grid-column:1}.arrows-row button[data-key="up"]{grid-column:2}.arrows-row span:nth-child(3){grid-column:3}
-.modifier-row{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}.modifier-row button.active{background:#79bf78;color:#08150a}
-.ctrl-shortcuts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;background:#1c2732;padding:8px;border-radius:12px}.ctrl-shortcuts button{background:#fff}
+.ctrl-shortcuts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;background:#1c2732;padding:8px;border-radius:12px}.ctrl-shortcuts button{border:0;border-radius:8px;background:#fff;color:#111;min-height:44px;font-size:14px}
 
 .session-view.immersive{position:fixed;inset:0!important;height:100dvh!important;padding:0!important;background:#000;z-index:100}
 .session-view.immersive .session-bar{display:none!important}
@@ -155,11 +146,9 @@ body.session-immersive{padding:0!important;overflow:hidden;background:#000}
 
 @media(max-width:560px){
   .edge-bubble{width:52px;height:52px;font-size:22px}.edge-bubble small{left:59px}
-  .keyboard-top-actions{grid-template-columns:1fr 1fr}.keyboard-top-actions #keyboardCadBtn{grid-column:1/-1}
-  .function-row{grid-template-columns:repeat(4,1fr)}.key-grid{grid-template-columns:repeat(3,1fr)}.modifier-row{grid-template-columns:repeat(5,1fr)}
 }
 @media(orientation:landscape) and (max-height:520px){
-  .sheet-card{max-height:96dvh;border-radius:14px;padding:10px}.key-row button,.key-grid button,.modifier-row button{min-height:34px}
+  .sheet-card{max-height:96dvh;border-radius:14px;padding:10px}
   .edge-menu{bottom:4%;gap:6px}.edge-bubble{width:46px;height:46px;font-size:20px;border-width:2px}
 }
 
@@ -330,3 +319,45 @@ html.session-active:has(#nativeKeyboardInput.native-paste-ready),body.session-ac
   #fileBrowserSheet .file-browser-actions{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding-top:6px}
   #fileBrowserSheet .file-browser-actions .sheet-action{padding:9px 6px;min-height:40px;font-size:clamp(11px,2.7vw,14px)}
 }
+
+/* Teclado de acesso direto: controles acima do teclado nativo ou das teclas especiais. */
+.keyboard-shortcut{position:absolute;left:max(0px,env(safe-area-inset-left));bottom:calc(28% + 70px);z-index:16;width:44px;height:44px;display:grid;place-items:center;border:0;border-radius:0 14px 14px 0;background:rgba(18,31,44,.86);color:#fff;font-size:24px;padding:0;box-shadow:0 4px 18px #0005;backdrop-filter:blur(10px);touch-action:manipulation}
+.session-view.immersive .keyboard-shortcut{bottom:calc(26% + 70px)}
+.keyboard-shortcut.active{background:#1377ee}
+.keyboard-shortcut:focus-visible{outline:2px solid #8cc8ff;outline-offset:2px}
+#keyboardSheet{inset:auto 0 var(--keyboard-dock-bottom,0px);padding:0 0 var(--safe-bottom);height:auto;background:#d4d9df;backdrop-filter:none;box-shadow:0 -8px 28px #0003}
+#keyboardSheet.native-visible{padding-bottom:0}
+#keyboardSheet .keyboard-card{width:min(920px,100%);max-height:calc(var(--keyboard-available-height,100dvh) - 88px);overflow:auto;overscroll-behavior:contain;border-radius:0;padding:0;background:#d4d9df;color:#182b40;box-shadow:none;touch-action:pan-y}
+.keyboard-toolbar{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:6px;padding:5px max(8px,env(safe-area-inset-right)) 5px max(8px,env(safe-area-inset-left));background:inherit}
+.keyboard-modes{display:flex;align-items:center;gap:4px;flex:1;min-width:0}
+.keyboard-modes button,.keyboard-hide{border:0;border-radius:9px;background:transparent;color:inherit;min-height:44px;min-width:44px;font-size:14px;font-weight:650;padding:6px 9px;white-space:nowrap;touch-action:manipulation}
+.keyboard-modes button[aria-pressed="true"]{background:#fff;box-shadow:0 1px 3px #0002;color:#0a59ad}
+.keyboard-modes button span{font-size:18px;vertical-align:middle}
+.keyboard-hide{display:grid;place-items:center;flex:0 0 44px;padding:5px}.keyboard-hide svg{width:30px;height:32px}
+.keyboard-modifiers{font-size:12px;font-weight:700;max-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#075a23}
+.special-keyboard{padding:0 max(8px,env(safe-area-inset-right)) 8px max(8px,env(safe-area-inset-left))}
+.remote-key-grid{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:5px}
+.remote-key-grid button{min-width:0;min-height:clamp(40px,6.4dvh,58px);border:0;border-radius:6px;padding:4px 1px;background:#fff;color:#101b27;font-size:clamp(11px,2.9vw,14px);font-weight:600;box-shadow:0 1px 1px #0003;touch-action:manipulation}
+.remote-key-grid .key-function{background:#91b4da}.remote-key-grid .key-navigation{background:#fff99e}.remote-key-grid .key-edit{background:#98d29e}.remote-key-grid .key-arrow{background:#ff8581;font-size:24px;line-height:1}
+.remote-key-grid button[data-modifier].active{background:#227a3d;color:#fff;box-shadow:inset 0 0 0 2px #145c29}
+.remote-key-grid #keyboardCadBtn{font-size:clamp(10px,2.4vw,12px);white-space:normal}
+.remote-key-grid button:active{filter:brightness(.86)}
+.keyboard-toolbar button:focus-visible,.remote-key-grid button:focus-visible{outline:2px solid #096bc8;outline-offset:-2px}
+.keyboard-sheet .ctrl-shortcuts{margin-top:6px}
+.session-view.keyboard-docked{--keyboard-session-header:58px}
+.session-view.keyboard-docked.immersive,.session-view.keyboard-docked.compact{--keyboard-session-header:0px}
+.session-view.keyboard-docked .screen-wrap{height:calc(100% - var(--keyboard-session-header) - var(--keyboard-dock-height,0px))!important;max-height:calc(100% - var(--keyboard-session-header) - var(--keyboard-dock-height,0px))!important}
+:root[data-theme="dark"] #keyboardSheet,:root[data-theme="dark"] #keyboardSheet .keyboard-card{background:#292f38;color:#eef4fb}
+:root[data-theme="dark"] .keyboard-modes button[aria-pressed="true"]{background:#465366;color:#e3f0ff}
+:root[data-theme="dark"] .remote-key-grid button{background:#46505e;color:#f7faff}
+:root[data-theme="dark"] .remote-key-grid .key-function{background:#355b86}
+:root[data-theme="dark"] .remote-key-grid .key-navigation{background:#625d2b}
+:root[data-theme="dark"] .remote-key-grid .key-edit{background:#315e3f}
+:root[data-theme="dark"] .remote-key-grid .key-arrow{background:#8b4144}
+:root[data-theme="dark"] .remote-key-grid #keyboardCadBtn{background:#5a3440;color:#ffced7!important}
+:root[data-theme="dark"] .remote-key-grid button[data-modifier].active{background:#87d098;color:#102b17}
+:root[data-theme="dark"] .keyboard-modifiers{color:#a4e8b4}
+@media(orientation:landscape) and (max-height:520px){
+  .keyboard-toolbar{padding-top:2px;padding-bottom:2px}.remote-key-grid{gap:4px}.remote-key-grid button{min-height:34px}.special-keyboard{padding-bottom:5px}
+}
+
