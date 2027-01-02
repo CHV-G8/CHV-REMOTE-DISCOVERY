@@ -1,8 +1,8 @@
 {
   "schema": 3,
   "service": "chv-relay",
-  "status": "offline",
-  "url": null,
-  "updated_at": 1798894722,
-  "expires_at": 1798898322
+  "status": "online",
+  "url": "wss://developing-crowd-happened-went.trycloudflare.com",
+  "updated_at": 1798894792,
+  "expires_at": 1798898392
 }
